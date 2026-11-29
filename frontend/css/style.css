@@ -105,3 +105,18 @@ input:focus, select:focus { border-color: var(--primary); }
 .annual-bar { width: 38%; max-width: 24px; border-radius: 4px 4px 0 0; }
 .annual-income { background: var(--success); }
 .annual-expense { background: var(--danger); }
+
+
+/* Fase 15 */
+[hidden]{display:none!important}
+.phase15-invoice{border:1px solid var(--border);border-radius:10px;padding:15px;margin:12px 0}
+.phase15-invoice h4{color:var(--primary-hover)}
+.phase15-invoice p,.phase15-movement p{font-size:13px;margin:7px 0;color:#475569}
+.phase15-invoice ul{margin:10px 0 14px;padding-left:20px;line-height:1.7;font-size:14px}
+.phase15-invoice .btn{width:auto;max-width:100%}
+.phase15-movement{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border);padding:12px 0}
+.phase15-movement .btn{width:auto}
+.phase15-dialog{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(92vw,460px);max-height:90vh;overflow:auto;border:1px solid var(--border);border-radius:14px;padding:24px;background:var(--card);color:var(--text)}
+.phase15-dialog::backdrop{background:#0f172ab3}
+.phase15-dialog h3{margin-bottom:16px;color:var(--primary-hover)}
+.phase15-actions{display:flex;gap:8px;margin-top:12px}

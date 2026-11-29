@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js';
 import { setupReports, fetchTransactions, monthRange } from './reports.js';
 import { createFamilySync } from './family-sync.js';
+import { setupWallets, fetchWalletMovements, applyWalletMovements } from './wallets.js';
 /* FASE 14 */
 
 const ui = {
@@ -43,6 +44,7 @@ let dashboardQueue = Promise.resolve();
 let authGeneration = 0;
 let authInitializing = false;
 const reports = setupReports({ getGroupId: () => currentGroupId, getMonth: () => ui.filterMonth.value });
+const wallets = setupWallets({getGroupId:()=>currentGroupId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -80,6 +82,8 @@ function resetFamilyContext() {
     document.getElementById('btn-export-month-csv').disabled = true;
     ui.btnAddTrx.disabled = true;
     reports.reset();
+    wallets.reset();
+    document.getElementById('wallet-migration-note').hidden=true;
 }
 
 function escapeHtml(str) {
@@ -100,6 +104,7 @@ menuItems.forEach(item => {
         const target = item.getAttribute('data-target');
         document.getElementById(target).style.display = 'block';
         if (currentGroupId && target === 'view-reports') void reports.refresh();
+        if (currentGroupId && target === 'view-wallets') void wallets.refresh();
         if (currentGroupId && target === 'view-dashboard') familySync.schedule();
     });
 });
@@ -288,7 +293,7 @@ async function initDashboard(user) {
     if (!stillCurrent() || currentGroupId !== data.financial_group_id) return;
     ui.btnAddTrx.disabled = false;
     document.getElementById('btn-export-month-csv').disabled = false;
-    familySync.start(currentGroupId);
+    familySync.start(currentGroupId, wallets.isAvailable());
 }
 
 async function loadBudgets() {
@@ -554,7 +559,8 @@ function renderTransactionsList() {
         const installText = t.installment_info ? ` <i>(${escapeHtml(t.installment_info)})</i>` : '';
         const receiptHtml = t.receipt_url ? `<a href="${escapeHtml(t.receipt_url)}" target="_blank" rel="noopener noreferrer" class="receipt-link">📎 Ver Recibo</a>` : '';
         const authorTag = t.created_by_name ? `<span style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-size:11px; color:#475569;">👤 ${escapeHtml(t.created_by_name)}</span>` : '';
-        const deleteBtnHtml = isAdmin ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
+        const managedCard=Boolean(t.card_reference_date);
+        const deleteBtnHtml = isAdmin && !(managedCard && t.status==='paid') ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
 
         return `<li class="expense-item ${typeClass} ${statusClass} animate-fade-in">
             <div class="item-info">
@@ -563,7 +569,7 @@ function renderTransactionsList() {
             </div>
             <div class="item-value"><div class="${colorClass}">${sign} R$ ${Number(t.amount).toFixed(2)}</div></div>
             <div class="actions-cell">
-                <button class="btn-icon btn-toggle-status" data-id="${t.id}" data-status="${t.status}" data-type="${t.type}" title="Pagar / Receber / Pendente">${toggleIcon}</button>
+                ${managedCard ? `<span class="badge badge-auto" title="Liquidação pela aba Carteiras e Faturas">💳 Fatura</span>` : `<button class="btn-icon btn-toggle-status" data-id="${t.id}" data-status="${t.status}" data-type="${t.type}" title="Pagar / Receber / Pendente">${toggleIcon}</button>`}
                 ${deleteBtnHtml}
             </div>
         </li>`;
@@ -576,7 +582,10 @@ function loadTransactions({ automate = true, strict = false } = {}) {
     const job = dashboardQueue.catch(() => {}).then(async () => {
         if (!group || group !== currentGroupId || user !== currentUserId || month !== ui.filterMonth.value) return;
         await loadTransactionsInternal(group,user,month,automate);
-        if (group === currentGroupId && user === currentUserId) await reports.refreshIfVisible();
+        if (group === currentGroupId && user === currentUserId) {
+            await reports.refreshIfVisible();
+            await wallets.refreshIfVisible();
+        }
     });
     dashboardQueue = job;
     // Exibe erros também para os handlers legados que não possuem try/catch.
@@ -639,7 +648,7 @@ async function loadTransactionsInternal(group,user,month,automate) {
 
     for (const t of data) {
         if (!stillCurrent()) return;
-        if (t.status === 'pending' && t.auto_debit && t.due_date <= todayStr) {
+        if (!t.card_reference_date && t.status === 'pending' && t.auto_debit && t.due_date <= todayStr) {
             const { error: autoError } = await supabase.from('transactions').update({ status: 'paid' }).eq('id', t.id).eq('financial_group_id',group).eq('status','pending');
             if (autoError) throw autoError;
             needsRefresh = true;
@@ -653,7 +662,7 @@ async function loadTransactionsInternal(group,user,month,automate) {
     if (!stillCurrent()) return;
     currentMonthTransactions = data;
     let previousBalance = 0;
-    const walletTotals = { 'Conta Principal': 0, 'Vale Alimentação': 0, 'Cartão de Crédito': 0 };
+    const walletTotals = { 'Conta Principal': 0, 'Vale Alimentação': 0, 'Cartão de Crédito': 0, 'Reserva': 0 };
 
     if (pastData) {
         pastData.forEach(t => {
@@ -681,6 +690,12 @@ async function loadTransactionsInternal(group,user,month,automate) {
         }
     });
 
+    const movements = await fetchWalletMovements(group,{before:range.before});
+    if (!stillCurrent()) return;
+    wallets.setAvailable(movements!==null);
+    document.getElementById('wallet-migration-note').hidden=movements!==null;
+    if(movements!==null) applyWalletMovements(walletTotals,movements);
+    else delete walletTotals.Reserva;
     renderWalletBalances(walletTotals);
     renderCategoryCharts(categoryTotals);
     renderTransactionsList();
@@ -693,6 +708,18 @@ async function loadTransactionsInternal(group,user,month,automate) {
     ui.summaryTotal.textContent = `R$ ${finalTotalBalance.toFixed(2).replace('.', ',')}`;
 }
 
+function isManagedCardForm(){
+    return document.getElementById('trx-type').value==='expense' && document.getElementById('trx-wallet').value==='Cartão de Crédito';
+}
+function updateCardForm(){
+    const managed=isManagedCardForm(),status=document.getElementById('trx-status'),auto=document.getElementById('trx-autodebit');
+    status.disabled=managed;auto.disabled=managed;
+    if(managed){status.value='pending';auto.checked=false;}
+    document.getElementById('trx-date-label').textContent=managed?'Data da compra':'Data / Vencimento';
+    document.getElementById('card-purchase-note').hidden=!managed;
+}
+for(const id of ['trx-type','trx-wallet'])document.getElementById(id).addEventListener('change',updateCardForm);
+updateCardForm();
 ui.btnAddTrx.addEventListener('click', async () => {
     if (!currentGroupId || !currentUserId) return alert('Grupo familiar não carregado.');
     if (!confirm('Deseja gravar este(s) lançamento(s) financeiro(s)? Verifique se os valores estão corretos.')) return;
@@ -703,8 +730,10 @@ ui.btnAddTrx.addEventListener('click', async () => {
     const baseDate = document.getElementById('trx-date').value;
     const selectedStatus = document.getElementById('trx-status').value;
     const isAutoDebit = document.getElementById('trx-autodebit').checked;
+    const managedCard=isManagedCardForm();
+    if(managedCard&&!wallets.isAvailable())return alert('Instale a migração SQL da Fase 15 antes de cadastrar compras no cartão.');
 
-    if (!baseTitle || isNaN(amount) || !baseDate) return alert('Preencha Data, Valor e Descrição!');
+    if (!baseTitle.trim() || !Number.isFinite(amount) || amount<=0 || amount>1000000000 || !baseDate || installments<1 || installments>360) return alert('Preencha data, valor positivo, descrição e parcelas válidas.');
     ui.btnAddTrx.textContent = 'Processando...';
     ui.btnAddTrx.disabled = true;
 
@@ -725,11 +754,13 @@ ui.btnAddTrx.addEventListener('click', async () => {
             amount, title: baseTitle, category_name: catName,
             wallet_name: document.getElementById('trx-wallet').value || 'Conta Principal',
             installment_info: installments > 1 ? `${i + 1}/${installments}` : null,
-            created_by: currentUserId, created_by_name: authorName
+            created_by: currentUserId, created_by_name: authorName,
+            ...(managedCard ? {card_reference_date:baseDate,card_installment_offset:i,status:'pending',auto_debit:false}: {})
         });
     }
 
-    const { error } = await supabase.from('transactions').insert(recordsToInsert);
+    const query=supabase.from('transactions').insert(recordsToInsert);
+    const {data:inserted,error}=await (managedCard?query.select('due_date'):query);
     ui.btnAddTrx.textContent = 'Gravar Lançamento';
     ui.btnAddTrx.disabled = false;
 
@@ -739,7 +770,7 @@ ui.btnAddTrx.addEventListener('click', async () => {
         document.getElementById('trx-amount').value = '';
         document.getElementById('trx-installments').value = '1';
         document.getElementById('trx-autodebit').checked = false;
-        ui.filterMonth.value = baseDate.slice(0, 7);
+        ui.filterMonth.value = (managedCard && inserted?.length ? inserted.map(t=>t.due_date).sort()[0] : baseDate).slice(0,7);
         document.querySelector('.menu-item[data-target="view-dashboard"]').click();
         await loadTransactions();
     }

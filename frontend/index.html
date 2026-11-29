@@ -46,6 +46,7 @@
                 <button class="menu-item active" data-target="view-dashboard">📊 Dashboard</button>
                 <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
+                <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
                 <button class="menu-item" data-target="view-settings">⚙️ Configurações</button>
             </nav>
             <div class="sidebar-footer">
@@ -75,6 +76,7 @@
 
                 <div class="card" style="margin-bottom: 24px; padding: 16px 20px;">
                     <h4 style="color: #475569; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">Saldos Reais por Carteira</h4>
+                    <p id="wallet-migration-note" class="report-muted" hidden>Carteiras internas aguardando instalação da Fase 15.</p>
                     <div id="wallet-balances-container" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;"></div>
                 </div>
 
@@ -108,7 +110,7 @@
                     <div class="form-grid">
                         <div class="input-group"><label>Tipo</label><select id="trx-type"><option value="expense">Saída (Despesa)</option><option value="income">Entrada (Receita)</option></select></div>
                         <div class="input-group" id="group-status"><label>Status Inicial</label><select id="trx-status"><option value="pending">⏳ Pendente / A Pagar</option><option value="paid">✅ Liquidado / Pago</option></select></div>
-                        <div class="input-group"><label>Data / Vencimento</label><input type="date" id="trx-date" required></div>
+                        <div class="input-group"><label id="trx-date-label">Data / Vencimento</label><input type="date" id="trx-date" required></div>
                         <div class="input-group"><label>Valor (R$)</label><input type="number" id="trx-amount" placeholder="0.00" step="0.01" required></div>
                     </div>
                     <div class="form-grid">
@@ -124,6 +126,7 @@
                         </div>
                         <div class="input-group"><label style="color: #64748b;">Repetir (Meses / Parcelas)</label><input type="number" id="trx-installments" value="1" min="1" max="360"></div>
                     </div>
+                    <p id="card-purchase-note" class="report-muted" hidden>Compra de cartão: informe a data da compra; o vencimento será calculado no servidor. O valor informado é o valor de cada parcela.</p>
                     <button id="btn-add-trx" class="btn primary" style="margin-top: 10px;">Gravar Lançamento</button>
                 </div>
             </section>
@@ -176,6 +179,41 @@
                 <div class="card">
                     <h3 style="color: var(--primary); margin-bottom: 16px;">Despesas Pagas por Categoria no Ano</h3>
                     <div id="annual-category-charts"></div>
+                </div>
+            </section>
+
+
+            <section id="view-wallets" class="app-view animate-fade-in" style="display: none;">
+                <div class="header-actions" style="flex-wrap:wrap;gap:12px">
+                    <h1>Carteiras e Faturas</h1>
+                    <input type="month" id="wallet-month" class="date-picker" aria-label="Mês das faturas e movimentações">
+                </div>
+                <p id="wallet-install-msg" class="report-muted">Módulo aguardando a migração SQL da Fase 15. Nenhuma nova movimentação será criada.</p>
+                <p id="wallet-message" class="msg" role="status"></p>
+                <div id="wallet-content" hidden>
+                    <div class="card" style="margin-bottom:24px">
+                        <h3>Configuração do cartão familiar</h3>
+                        <p id="card-config-note" class="report-muted"></p>
+                        <form id="card-config">
+                            <div class="form-grid">
+                                <div class="input-group"><label for="card-close">Dia do fechamento</label><input id="card-close" type="number" min="1" max="31" required></div>
+                                <div class="input-group"><label for="card-due">Dia do vencimento</label><input id="card-due" type="number" min="1" max="31" required></div>
+                            </div>
+                            <button id="card-save" class="btn primary" type="submit">Salvar ciclo</button>
+                        </form>
+                        <p class="report-muted">Compras no dia do fechamento entram no ciclo atual. Dias inexistentes são ajustados ao último dia do mês.</p>
+                    </div>
+                    <div class="card" style="margin-bottom:24px">
+                        <h3>Faturas do mês selecionado</h3>
+                        <p class="report-muted">Uma baixa por fatura, pela Conta Principal, com comprovante obrigatório. Para manter o critério do Dashboard, a baixa é contabilizada no mês do vencimento; o horário do pagamento é registrado separadamente.</p>
+                        <p id="legacy-card-msg" class="report-muted"></p>
+                        <div id="invoice-list"></div>
+                    </div>
+                    <div class="card">
+                        <div class="header-actions" style="flex-wrap:wrap;gap:12px"><h3>Movimentações internas</h3><button id="open-transfer" type="button" class="btn primary" style="width:auto">Nova transferência</button></div>
+                        <p class="report-muted">Conta Principal e Reserva. Não compõem receitas nem despesas. Confira o saldo antes de transferir; o sistema permite saldo negativo.</p>
+                        <ul id="movement-list" class="expense-list"></ul>
+                    </div>
                 </div>
             </section>
 
@@ -255,6 +293,27 @@
             <p id="receipt-msg" class="msg"></p>
         </div>
     </div>
+
+
+    <dialog id="transfer-dialog" class="phase15-dialog">
+        <form id="transfer-form">
+            <h3>Transferência entre carteiras</h3>
+            <div class="input-group"><label for="transfer-source">Origem</label><select id="transfer-source"><option>Conta Principal</option><option>Reserva</option></select></div>
+            <div class="input-group"><label for="transfer-destination">Destino</label><select id="transfer-destination"><option>Reserva</option><option>Conta Principal</option></select></div>
+            <div class="input-group"><label for="transfer-amount">Valor (R$)</label><input id="transfer-amount" type="number" step="0.01" min="0.01" max="1000000000" required></div>
+            <div class="input-group"><label for="transfer-date">Data</label><input id="transfer-date" type="date" required></div>
+            <p id="transfer-msg" class="msg" role="alert"></p>
+            <div class="phase15-actions"><button id="close-transfer" type="button" class="btn outline">Cancelar</button><button type="submit" class="btn primary">Confirmar transferência</button></div>
+        </form>
+    </dialog>
+    <dialog id="invoice-dialog" class="phase15-dialog">
+        <form id="invoice-form">
+            <h3>Liquidar fatura</h3><p id="invoice-detail" class="report-muted"></p>
+            <div class="input-group"><label for="invoice-receipt">Comprovante (até 10 MB)</label><input id="invoice-receipt" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></div>
+            <p id="invoice-pay-msg" class="msg" role="alert"></p>
+            <div class="phase15-actions"><button id="close-invoice" type="button" class="btn outline">Cancelar</button><button type="submit" class="btn primary">Anexar e pagar</button></div>
+        </form>
+    </dialog>
 
     <script type="module" src="js/app.js"></script>
 </body>
