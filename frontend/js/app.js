@@ -1,4 +1,7 @@
 import { supabase } from './supabase.js';
+import { setupReports, fetchTransactions, monthRange } from './reports.js';
+import { createFamilySync } from './family-sync.js';
+/* FASE 14 */
 
 const ui = {
     authContainer: document.getElementById('auth-container'), appLayout: document.getElementById('app-layout'),
@@ -36,6 +39,48 @@ let currentMonthTransactions = [];
 let groupBudgets = [];
 let activeStatusFilter = 'all';
 let activeWalletFilter = 'all';
+let dashboardQueue = Promise.resolve();
+let authGeneration = 0;
+let authInitializing = false;
+const reports = setupReports({ getGroupId: () => currentGroupId, getMonth: () => ui.filterMonth.value });
+const familySync = createFamilySync({
+    onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
+    onRefresh: async group => {
+        const user = currentUserId;
+        if (!user || group !== currentGroupId) return;
+        const { data, error } = await supabase.from('memberships')
+            .select('financial_group_id,role').eq('user_id',user).maybeSingle();
+        if (error) throw error;
+        if (user !== currentUserId || group !== currentGroupId) return;
+        if (!data || data.financial_group_id !== group || data.role !== currentUserRole) {
+            resetFamilyContext();
+            ui.appLayout.style.display = 'none';
+            ui.authContainer.style.display = 'flex';
+            ui.authMsg.textContent = 'Seu vínculo familiar mudou. Entre novamente.';
+            await supabase.auth.signOut();
+            return;
+        }
+        await loadTransactions({ automate: false });
+        if (group === currentGroupId && user === currentUserId && currentUserRole === 'admin') await loadFamilyMembers();
+    }
+});
+function resetFamilyContext() {
+    familySync.stop();
+    currentGroupId = null;
+    currentUserRole = 'member';
+    currentMonthTransactions = [];
+    groupBudgets = [];
+    pendingTransactionIdToPay = null;
+    ui.receiptModal.style.display = 'none';
+    ui.receiptFile.value = '';
+    ui.inviteCodeBox.style.display = 'none';
+    ui.generatedInviteCode.textContent = '';
+    for (const el of [ui.transactionsList,ui.walletBalancesContainer,ui.categoryCharts,ui.familyMembersList,ui.budgetsList]) el.replaceChildren();
+    for (const el of [ui.summaryIncome,ui.summaryExpense,ui.summaryPrevious,ui.summaryTotal]) el.textContent = '—';
+    document.getElementById('btn-export-month-csv').disabled = true;
+    ui.btnAddTrx.disabled = true;
+    reports.reset();
+}
 
 function escapeHtml(str) {
     return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -52,7 +97,10 @@ menuItems.forEach(item => {
         menuItems.forEach(btn => btn.classList.remove('active'));
         views.forEach(view => view.style.display = 'none');
         item.classList.add('active');
-        document.getElementById(item.getAttribute('data-target')).style.display = 'block';
+        const target = item.getAttribute('data-target');
+        document.getElementById(target).style.display = 'block';
+        if (currentGroupId && target === 'view-reports') void reports.refresh();
+        if (currentGroupId && target === 'view-dashboard') familySync.schedule();
     });
 });
 
@@ -91,23 +139,52 @@ document.getElementById('show-register').addEventListener('click', (e) => { e.pr
 });
 document.getElementById('show-forgot').addEventListener('click', (e) => { e.preventDefault(); hideAuthForms(); ui.forgotForm.style.display = 'block'; });
 
-supabase.auth.onAuthStateChange(async (event, session) => {
-    if (session) {
-        ui.authContainer.style.display = 'none';
-        ui.appLayout.style.display = 'flex';
-        currentUserId = session.user.id;
-        userMetadata = session.user.user_metadata || {};
-        ui.userName.textContent = userMetadata.full_name || session.user.email;
-        if (ui.setSalary) ui.setSalary.value = userMetadata.fixed_salary || '';
-        if (ui.setVa) ui.setVa.value = userMetadata.fixed_va || '';
-        if (ui.setVaDay) ui.setVaDay.value = userMetadata.va_day || '';
-        await initDashboard(session.user);
-    } else {
+// Não executar consultas Supabase dentro do callback síncrono de Auth.
+supabase.auth.onAuthStateChange((event, session) => {
+    if (!session) {
+        authGeneration++;
+        authInitializing = false;
+        resetFamilyContext();
+        currentUserId = null;
+        userMetadata = {};
         ui.authContainer.style.display = 'flex';
         ui.appLayout.style.display = 'none';
-        currentGroupId = null;
-        currentUserId = null;
+        return;
     }
+    const user = session.user;
+    const sameUser = currentUserId === user.id;
+    if (!sameUser) {
+        authGeneration++;
+        authInitializing = false;
+        resetFamilyContext();
+    }
+    currentUserId = user.id;
+    userMetadata = user.user_metadata || {};
+    ui.userName.textContent = userMetadata.full_name || user.email;
+    ui.setSalary.value = userMetadata.fixed_salary || '';
+    ui.setVa.value = userMetadata.fixed_va || '';
+    ui.setVaDay.value = userMetadata.va_day || '';
+    if (sameUser && (currentGroupId || authInitializing)) return;
+    const generation = authGeneration;
+    authInitializing = true;
+    ui.authContainer.style.display = 'flex';
+    ui.appLayout.style.display = 'none';
+    setTimeout(async () => {
+        if (generation !== authGeneration || currentUserId !== user.id) return;
+        try {
+            await initDashboard(user);
+            if (generation !== authGeneration || !currentGroupId) return;
+            ui.authContainer.style.display = 'none';
+            ui.appLayout.style.display = 'flex';
+        } catch (e) {
+            if (generation !== authGeneration) return;
+            resetFamilyContext();
+            ui.authMsg.style.color = 'var(--danger)';
+            ui.authMsg.textContent = 'Erro ao carregar grupo: ' + (e.message || e);
+        } finally {
+            if (generation === authGeneration) authInitializing = false;
+        }
+    }, 0);
 });
 
 ui.loginForm.addEventListener('submit', async (e) => {
@@ -181,30 +258,44 @@ function applyRoleUI() {
 }
 
 async function initDashboard(user) {
+    resetFamilyContext();
+    const generation = authGeneration;
+    const stillCurrent = () => generation === authGeneration && currentUserId === user.id;
     const displayName = (user.user_metadata && user.user_metadata.full_name) || user.email;
-    let { data } = await supabase.from('memberships').select('financial_group_id, role, member_label').eq('user_id', user.id).maybeSingle();
-
+    let { data, error } = await supabase.from('memberships').select('financial_group_id, role, member_label').eq('user_id', user.id).maybeSingle();
+    if (!stillCurrent()) return;
+    if (error) throw error; // falha de leitura não significa que não existe vínculo
     if (!data) {
         const newGroupId = crypto.randomUUID();
-        const { data: created } = await supabase.from('memberships')
+        const created = await supabase.from('memberships')
             .insert([{ user_id: user.id, financial_group_id: newGroupId, role: 'admin', member_label: displayName }])
             .select('financial_group_id, role, member_label').single();
-        data = created;
+        if (!stillCurrent()) return;
+        if (created.error) throw created.error;
+        data = created.data;
     } else if (!data.member_label) {
-        await supabase.from('memberships').update({ member_label: displayName }).eq('user_id', user.id);
+        // Nome de exibição é opcional; não bloquear login nem alterar o RLS.
+        data.member_label = displayName;
     }
-
-    if (data) {
-        currentGroupId = data.financial_group_id;
-        currentUserRole = data.role || 'admin';
-        applyRoleUI();
-        if (currentUserRole === 'admin') await loadFamilyMembers();
-        await loadTransactions();
-    }
+    if (!stillCurrent()) return;
+    if (!data?.financial_group_id || !['admin','member'].includes(data.role)) throw new Error('Vínculo ou permissão inválida.');
+    currentGroupId = data.financial_group_id;
+    currentUserRole = data.role;
+    applyRoleUI();
+    if (currentUserRole === 'admin') await loadFamilyMembers();
+    if (!stillCurrent()) return;
+    await loadTransactions({ strict: true });
+    if (!stillCurrent() || currentGroupId !== data.financial_group_id) return;
+    ui.btnAddTrx.disabled = false;
+    document.getElementById('btn-export-month-csv').disabled = false;
+    familySync.start(currentGroupId);
 }
 
 async function loadBudgets() {
-    const { data } = await supabase.from('category_budgets').select('*').eq('financial_group_id', currentGroupId).order('category_name', { ascending: true });
+    const group = currentGroupId, user = currentUserId;
+    const { data, error } = await supabase.from('category_budgets').select('*').eq('financial_group_id', group).order('category_name', { ascending: true });
+    if (error) throw error;
+    if (group !== currentGroupId || user !== currentUserId) return;
     groupBudgets = data || [];
     if (currentUserRole === 'admin' && ui.budgetsList) {
         if (groupBudgets.length === 0) {
@@ -261,7 +352,10 @@ ui.budgetsList.addEventListener('click', async (e) => {
 });
 
 async function loadFamilyMembers() {
-    const { data } = await supabase.from('memberships').select('user_id, role, member_label').eq('financial_group_id', currentGroupId);
+    const group = currentGroupId, user = currentUserId;
+    const { data, error } = await supabase.from('memberships').select('user_id, role, member_label').eq('financial_group_id', group);
+    if (error) throw error;
+    if (group !== currentGroupId || user !== currentUserId) return;
     if (!data || data.length === 0) {
         ui.familyMembersList.innerHTML = '<li style="color:#94a3b8; font-size:13px;">Nenhum membro adicional vinculado.</li>';
         return;
@@ -332,7 +426,14 @@ ui.btnRedeemInvite.addEventListener('click', async () => {
         ui.joinFamilyMsg.textContent = data.message;
         ui.inviteCodeInput.value = '';
         const { data: userData } = await supabase.auth.getUser();
-        if (userData && userData.user) await initDashboard(userData.user);
+        if (userData && userData.user) {
+            try { await initDashboard(userData.user); }
+            catch (e) {
+                resetFamilyContext();
+                ui.joinFamilyMsg.style.color = 'var(--danger)';
+                ui.joinFamilyMsg.textContent = 'Convite aceito, mas não foi possível carregar o grupo. Saia e entre novamente: ' + (e.message || e);
+            }
+        }
     }
 });
 
@@ -469,16 +570,36 @@ function renderTransactionsList() {
     }).join('');
 }
 
-async function loadTransactions() {
+// Serializa atualizações e evita que eventos Realtime executem automações.
+function loadTransactions({ automate = true, strict = false } = {}) {
+    const group = currentGroupId, user = currentUserId, month = ui.filterMonth.value;
+    const job = dashboardQueue.catch(() => {}).then(async () => {
+        if (!group || group !== currentGroupId || user !== currentUserId || month !== ui.filterMonth.value) return;
+        await loadTransactionsInternal(group,user,month,automate);
+        if (group === currentGroupId && user === currentUserId) await reports.refreshIfVisible();
+    });
+    dashboardQueue = job;
+    // Exibe erros também para os handlers legados que não possuem try/catch.
+    job.catch(e => {
+        console.error('Falha ao consultar lançamentos:', e);
+        if (group === currentGroupId && user === currentUserId && month === ui.filterMonth.value) {
+            document.getElementById('family-sync-status').textContent = 'Falha ao carregar dados · tente atualizar';
+        }
+    });
+    return automate && !strict ? job.catch(() => {}) : job;
+}
+async function loadTransactionsInternal(group,user,month,automate) {
+    const stillCurrent = () => group === currentGroupId && user === currentUserId && month === ui.filterMonth.value;
     await loadBudgets();
+    if (!stillCurrent()) return;
 
-    const [yyyyStr, mmStr] = ui.filterMonth.value.split('-');
+    const [yyyyStr, mmStr] = month.split('-');
     const startDate = `${yyyyStr}-${mmStr}-01`;
     const maxDays = new Date(yyyyStr, mmStr, 0).getDate();
-    const endDate = `${yyyyStr}-${mmStr}-${maxDays}`;
-
-    let { data, error } = await supabase.from('transactions').select('*').eq('financial_group_id', currentGroupId).gte('due_date', startDate).lte('due_date', endDate).order('due_date', { ascending: true });
-    if (error) return console.error(error);
+    const range = monthRange(month);
+    let data = await fetchTransactions(group, range);
+    if (!stillCurrent()) return;
+    if (automate) {
 
     let needsRefresh = false;
     const todayReal = new Date();
@@ -488,47 +609,49 @@ async function loadTransactions() {
     const salaryTitle = `Salário Automático - ${firstName}`;
     const vaTitle = `VA Automático - ${firstName}`;
 
-    const hasSalary = data.some(t => t.type === 'income' && t.category_name === 'Salário' && (t.title === salaryTitle || t.title === 'Salário Mensal Automático'));
-    const hasVA = data.some(t => t.type === 'income' && t.category_name === 'Vale Alimentação' && (t.title === vaTitle || t.title === 'VA Automático'));
+    const hasSalary = data.some(t => (t.created_by === user || (!t.created_by && t.title === 'Salário Mensal Automático')) && t.type === 'income' && t.category_name === 'Salário' && (t.title === salaryTitle || t.title === 'Salário Mensal Automático'));
+    const hasVA = data.some(t => (t.created_by === user || (!t.created_by && t.title === 'VA Automático')) && t.type === 'income' && t.category_name === 'Vale Alimentação' && (t.title === vaTitle || t.title === 'VA Automático'));
 
-    if (!hasSalary && userMetadata.fixed_salary > 0) {
+    if (stillCurrent() && !hasSalary && userMetadata.fixed_salary > 0) {
         const date5th = getFifthBusinessDay(parseInt(yyyyStr), parseInt(mmStr));
         const stat = date5th <= todayStr ? 'paid' : 'pending';
-        await supabase.from('transactions').insert([{
-            financial_group_id: currentGroupId, type: 'income', status: stat, due_date: date5th,
+        const { error: automationError } = await supabase.from('transactions').insert([{
+            financial_group_id: group, type: 'income', status: stat, due_date: date5th,
             amount: userMetadata.fixed_salary, title: salaryTitle, category_name: 'Salário',
-            wallet_name: 'Conta Principal', created_by: currentUserId, created_by_name: firstName
+            wallet_name: 'Conta Principal', created_by: user, created_by_name: firstName
         }]);
+        if (automationError) throw automationError;
         needsRefresh = true;
     }
 
-    if (!hasVA && userMetadata.fixed_va > 0) {
-        const safeDay = userMetadata.va_day > maxDays ? maxDays : userMetadata.va_day;
+    if (stillCurrent() && !hasVA && userMetadata.fixed_va > 0) {
+        const safeDay = Math.max(1, Math.min(maxDays, Number.parseInt(userMetadata.va_day, 10) || 1));
         const dateVA = `${yyyyStr}-${mmStr}-${String(safeDay).padStart(2, '0')}`;
         const stat = dateVA <= todayStr ? 'paid' : 'pending';
-        await supabase.from('transactions').insert([{
-            financial_group_id: currentGroupId, type: 'income', status: stat, due_date: dateVA,
+        const { error: automationError } = await supabase.from('transactions').insert([{
+            financial_group_id: group, type: 'income', status: stat, due_date: dateVA,
             amount: userMetadata.fixed_va, title: vaTitle, category_name: 'Vale Alimentação',
-            wallet_name: 'Vale Alimentação', created_by: currentUserId, created_by_name: firstName
+            wallet_name: 'Vale Alimentação', created_by: user, created_by_name: firstName
         }]);
+        if (automationError) throw automationError;
         needsRefresh = true;
     }
 
     for (const t of data) {
+        if (!stillCurrent()) return;
         if (t.status === 'pending' && t.auto_debit && t.due_date <= todayStr) {
-            await supabase.from('transactions').update({ status: 'paid' }).eq('id', t.id);
+            const { error: autoError } = await supabase.from('transactions').update({ status: 'paid' }).eq('id', t.id).eq('financial_group_id',group).eq('status','pending');
+            if (autoError) throw autoError;
             needsRefresh = true;
         }
     }
 
-    if (needsRefresh) {
-        const res = await supabase.from('transactions').select('*').eq('financial_group_id', currentGroupId).gte('due_date', startDate).lte('due_date', endDate).order('due_date', { ascending: true });
-        data = res.data || [];
-    }
-
+    if (needsRefresh && stillCurrent()) data = await fetchTransactions(group,range);
+    } // fim da automação (não executada na sincronização de leitura)
+    if (!stillCurrent()) return;
+    const pastData = await fetchTransactions(group, { before: startDate, status:'paid', columns:'id,due_date,amount,type,wallet_name' });
+    if (!stillCurrent()) return;
     currentMonthTransactions = data;
-
-    const { data: pastData } = await supabase.from('transactions').select('amount, type, wallet_name').eq('financial_group_id', currentGroupId).lt('due_date', startDate).eq('status', 'paid');
     let previousBalance = 0;
     const walletTotals = { 'Conta Principal': 0, 'Vale Alimentação': 0, 'Cartão de Crédito': 0 };
 
@@ -571,6 +694,7 @@ async function loadTransactions() {
 }
 
 ui.btnAddTrx.addEventListener('click', async () => {
+    if (!currentGroupId || !currentUserId) return alert('Grupo familiar não carregado.');
     if (!confirm('Deseja gravar este(s) lançamento(s) financeiro(s)? Verifique se os valores estão corretos.')) return;
     const type = document.getElementById('trx-type').value;
     const installments = parseInt(document.getElementById('trx-installments').value) || 1;
@@ -615,6 +739,7 @@ ui.btnAddTrx.addEventListener('click', async () => {
         document.getElementById('trx-amount').value = '';
         document.getElementById('trx-installments').value = '1';
         document.getElementById('trx-autodebit').checked = false;
+        ui.filterMonth.value = baseDate.slice(0, 7);
         document.querySelector('.menu-item[data-target="view-dashboard"]').click();
         await loadTransactions();
     }
@@ -679,13 +804,15 @@ ui.transactionsList.addEventListener('click', async (e) => {
         } else if (!confirm('Deseja reverter para PENDENTE? O valor sairá do seu saldo e o comprovante continuará salvo.')) return;
 
         btn.textContent = '...';
-        await supabase.from('transactions').update({ status: currentStatus === 'paid' ? 'pending' : 'paid' }).eq('id', id);
+        const { error } = await supabase.from('transactions').update({ status: currentStatus === 'paid' ? 'pending' : 'paid' }).eq('id', id).eq('financial_group_id',currentGroupId).select('id').single();
+        if (error) alert('Não foi possível alterar o status: ' + error.message);
         await loadTransactions();
     }
 
     if (btn.classList.contains('btn-delete') && currentUserRole === 'admin') {
         if (confirm('⚠️ ATENÇÃO: Tem a certeza absoluta que deseja excluir este lançamento de forma permanente?')) {
-            await supabase.from('transactions').delete().eq('id', id);
+            const { error } = await supabase.from('transactions').delete().eq('id', id).eq('financial_group_id',currentGroupId).select('id').single();
+            if (error) alert('Não foi possível excluir: ' + error.message);
             await loadTransactions();
         }
     }
