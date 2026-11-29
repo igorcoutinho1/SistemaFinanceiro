@@ -86,3 +86,22 @@ input:focus, select:focus { border-color: var(--primary); }
 .modal-box p { color: #64748b; font-size: 14px; margin-bottom: 15px; }
 .receipt-link { font-size: 11px; color: var(--primary); text-decoration: none; margin-left: 10px; font-weight: bold; background: #e0f2fe; padding: 4px 8px; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; transition: background 0.2s;}
 .receipt-link:hover { text-decoration: underline; background: #bae6fd; }
+
+/* Fase 14 — relatórios responsivos e sincronização */
+.btn.outline:not(.danger) { background: transparent; color: var(--primary-hover); border: 1px solid var(--primary); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.report-muted, #report-message { font-size: 13px; color: #64748b; margin: 8px 0 14px; }
+#family-sync-status { margin-top: 8px; font-size: 11px; color: #475569; line-height: 1.4; }
+.report-table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.report-table th, .report-table td { padding: 11px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+.report-table th:first-child { text-align: left; }
+.report-table thead { background: #f1f5f9; color: #334155; }
+.report-table tbody tr:nth-child(even) { background: #f8fafc; }
+.report-positive { color: #047857; font-weight: 700; }
+.report-negative { color: #b91c1c; font-weight: 700; }
+.annual-bars-grid { display: grid; grid-template-columns: repeat(12, minmax(30px,1fr)); gap: 6px; overflow-x: auto; padding-bottom: 12px; margin-bottom: 14px; }
+.annual-month { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: #475569; }
+.annual-bar-pair { height: 120px; width: 100%; display: flex; align-items: end; justify-content: center; gap: 3px; border-bottom: 1px solid var(--border); }
+.annual-bar { width: 38%; max-width: 24px; border-radius: 4px 4px 0 0; }
+.annual-income { background: var(--success); }
+.annual-expense { background: var(--danger); }

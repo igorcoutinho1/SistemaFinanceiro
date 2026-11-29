@@ -40,6 +40,7 @@
                 <h2>Financeiro</h2>
                 <p id="user-name" class="user-name"></p>
                 <span id="user-role-badge" class="badge badge-paid" style="display: inline-block; margin-top: 6px; font-size: 11px;"></span>
+                <p id="family-sync-status" role="status" aria-live="polite"></p>
             </div>
             <nav class="menu">
                 <button class="menu-item active" data-target="view-dashboard">📊 Dashboard</button>
@@ -152,7 +153,9 @@
                             <span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--danger);margin-right:4px;"></i>Despesas Pagas</span>
                         </div>
                     </div>
-                    <div id="annual-visual-chart" class="annual-bars-grid"></div>
+                    <p class="report-muted">Saldo de abertura: <strong id="report-opening">—</strong> · Saldo de fechamento: <strong id="report-closing">—</strong></p>
+                    <p id="report-message" role="status" aria-live="polite"></p>
+                    <div id="annual-visual-chart" class="annual-bars-grid" aria-label="Comparação mensal de receitas e despesas pagas"></div>
                     <div style="overflow-x: auto;">
                         <table class="report-table">
                             <thead>
@@ -162,7 +165,7 @@
                                     <th>Despesas (Pagas)</th>
                                     <th>A Pagar</th>
                                     <th>Saldo do Mês</th>
-                                    <th>Acumulado Ano</th>
+                                    <th>Saldo Acumulado Real</th>
                                 </tr>
                             </thead>
                             <tbody id="annual-monthly-tbody"></tbody>
@@ -171,7 +174,7 @@
                 </div>
 
                 <div class="card">
-                    <h3 style="color: var(--primary); margin-bottom: 16px;">Despesas Consolidadas por Categoria no Ano</h3>
+                    <h3 style="color: var(--primary); margin-bottom: 16px;">Despesas Pagas por Categoria no Ano</h3>
                     <div id="annual-category-charts"></div>
                 </div>
             </section>
