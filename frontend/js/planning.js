@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { setAmountTone } from './presentation.js';
 const $=id=>document.getElementById(id);
 const brl=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const cents=n=>{const c=Math.round(Number(n)*100);if(!Number.isSafeInteger(c))throw Error('Valor inválido');return c;};
@@ -27,8 +28,9 @@ export function setupPlanning({getGroupId,getUserId,getRole,onChange,onOpenMonth
    if(!d||!Array.isArray(d.alerts))throw Error('Resposta inválida.');
    available=true;$('phase18-install').hidden=true;$('phase18-panel').hidden=false;
    const projected=projectBalance(d);
-   $('project-total').textContent=brl(projected);$('project-total').className=projected<0?'phase18-negative':'phase18-positive';
+   $('project-total').textContent=brl(projected);setAmountTone($('project-total'),projected);
    $('project-paid').textContent=brl(d.paid_balance);$('project-income').textContent=brl(d.pending_income);$('project-expense').textContent=brl(d.pending_expense);
+   setAmountTone($('project-paid'),d.paid_balance);setAmountTone($('project-income'),d.pending_income);setAmountTone($('project-expense'),-Number(d.pending_expense));
    $('project-note').textContent='Inclui pendências anteriores ao mês: receitas '+brl(d.prior_pending_income)+' e despesas '+brl(d.prior_pending_expense)+'. Saldo fora das caixinhas: '+brl((cents(projected)-cents(saved||0))/100)+'. Não representa saldo bancário disponível.';
    $('alert-overdue').textContent=d.overdue_count+' · '+brl(d.overdue_amount);
    $('alert-upcoming').textContent=d.upcoming_count+' · '+brl(d.upcoming_amount);

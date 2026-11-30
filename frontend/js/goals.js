@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { setAmountTone } from './presentation.js';
 const $=id=>document.getElementById(id);
 const brl=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const cents=n=>{const c=Math.round(Number(n)*100);if(!Number.isSafeInteger(c))throw Error('Valor inválido.');return c;};
@@ -57,6 +58,7 @@ export function setupGoals({getGroupId,getUserId,getRole,onChange}){
   const list=$('goals-list');list.replaceChildren();
   $('goals-total').textContent=brl(s.goals.reduce((n,g)=>n+cents(g.balance),0)/100);
   $('goals-free-main').textContent=brl(s.wallets['Conta Principal']);$('goals-free-reserve').textContent=brl(s.wallets.Reserva);
+  setAmountTone($('goals-total'),s.goals.reduce((n,g)=>n+cents(g.balance),0));setAmountTone($('goals-free-main'),s.wallets['Conta Principal']);setAmountTone($('goals-free-reserve'),s.wallets.Reserva);
   for(const g of s.goals){
    const target=cents(g.target_amount),balance=cents(g.balance),pct=target>0?balance/target*100:0;
    const article=node('article','','phase17-goal'),header=node('div','','phase17-goal-head');

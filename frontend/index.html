@@ -6,13 +6,15 @@
     <title>Gestão Financeira PRO</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#0f766e">
+    <meta name="theme-color" content="#f4f5f7">
+    <script src="js/appearance.js"></script>
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
 </head>
 <body>
     <div id="auth-container" class="auth-wrapper">
         <div id="login-view" class="auth-box animate-fade-in">
+            <div class="auth-appearance"><button type="button" class="theme-toggle" data-theme-toggle aria-label="Alternar tema">Tema escuro</button></div>
             <h2>Financeiro PRO</h2>
             <p id="auth-subtitle" class="subtitle">Bem-vindo de volta!</p>
             <form id="login-form">
@@ -41,13 +43,14 @@
     <div id="app-layout" class="app-layout" style="display: none;">
         <aside class="sidebar">
             <div class="brand">
-                <h2>Financeiro</h2>
+                <h2>Financeiro PRO</h2>
+                <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="main-menu" aria-expanded="false">☰ Menu</button>
                 <p id="user-name" class="user-name"></p>
                 <span id="user-role-badge" class="badge badge-paid" style="display: inline-block; margin-top: 6px; font-size: 11px;"></span>
                 <p id="family-sync-status" role="status" aria-live="polite"></p>
             </div>
-            <nav class="menu">
-                <button class="menu-item active" data-target="view-dashboard">📊 Dashboard</button>
+            <nav class="menu" id="main-menu" aria-label="Menu principal">
+                <button class="menu-item active" data-target="view-dashboard" aria-current="page">📊 Visão geral</button>
                 <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
@@ -57,6 +60,7 @@
                 <button class="menu-item" data-target="view-settings">⚙️ Configurações</button>
             </nav>
             <div class="sidebar-footer">
+                <button type="button" class="theme-toggle" data-theme-toggle aria-label="Alternar tema">Tema escuro</button>
                 <button id="btn-logout" class="btn danger outline">Sair da Conta</button>
             </div>
         </aside>
@@ -75,6 +79,16 @@
 
                 <p id="phase18-feedback" class="phase16-feedback" role="status"></p>
                 <p id="phase18-install" class="report-muted" hidden>Aguardando migração SQL da Fase 18.</p>
+                <div class="summary-cards">
+                    <div class="summary-card summary-balance">
+                        <h4>Saldo Real Disponível</h4>
+                        <h2 id="summary-total" data-amount-tone="neutral">R$ 0,00</h2>
+                        <div class="balance-context">Acumulado (meses anteriores)<strong id="summary-previous" data-amount-tone="neutral">R$ 0,00</strong></div>
+                    </div>
+                    <div class="summary-card income-card"><h4>Receitas (Neste Mês)</h4><h2 id="summary-income">R$ 0,00</h2></div>
+                    <div class="summary-card expense-card"><h4>Despesas (Neste Mês)</h4><h2 id="summary-expense">R$ 0,00</h2></div>
+                </div>
+
                 <div id="phase18-panel" hidden>
                     <div class="card phase18-panel">
                         <h3>Central de alertas de vencimento</h3>
@@ -96,18 +110,8 @@
                         <p id="project-note" class="report-muted"></p>
                     </div>
                 </div>
-                <div class="summary-cards">
-                    <div class="summary-card" style="background: linear-gradient(135deg, #0ea5e9, #0284c7); color: white; border: none;">
-                        <h4 style="color: #e0f2fe;">Saldo Real Disponível</h4>
-                        <h2 id="summary-total" style="color: white;">R$ 0,00</h2>
-                        <div style="font-size: 12px; margin-top: 5px; opacity: 0.9;">Acumulado: <span id="summary-previous">R$ 0,00</span> (Meses Anteriores)</div>
-                    </div>
-                    <div class="summary-card income-card"><h4>Receitas (Neste Mês)</h4><h2 id="summary-income">R$ 0,00</h2></div>
-                    <div class="summary-card expense-card"><h4>Despesas (Neste Mês)</h4><h2 id="summary-expense">R$ 0,00</h2></div>
-                </div>
-
                 <div class="card" style="margin-bottom: 24px; padding: 16px 20px;">
-                    <h4 style="color: #475569; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">Saldos Reais por Carteira</h4>
+                    <h4 style="color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">Saldos Reais por Carteira</h4>
                     <p id="wallet-migration-note" class="report-muted" hidden>Carteiras internas aguardando instalação da Fase 15.</p>
                     <p id="goal-dashboard-note" class="report-muted" hidden></p>
                     <div id="wallet-balances-container" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;"></div>
@@ -147,7 +151,7 @@
                         <div class="input-group"><label>Valor (R$)</label><input type="number" id="trx-amount" placeholder="0.00" step="0.01" required></div>
                     </div>
                     <div class="form-grid">
-                        <div class="input-group" style="grid-column: span 2;"><label>Descrição</label><input type="text" id="trx-title" placeholder="Ex: Conta de Luz" required></div>
+                        <div class="input-group field-wide"><label>Descrição</label><input type="text" id="trx-title" placeholder="Ex: Conta de Luz" required></div>
                         <div class="input-group"><label>Categoria</label><input type="text" id="trx-category" placeholder="Ex: Alimentação" list="category-list">
                             <datalist id="category-list"><option value="Alimentação"><option value="Moradia"><option value="Transporte"><option value="Lazer"><option value="Saúde"><option value="Educação"></datalist>
                         </div>
@@ -158,7 +162,7 @@
                         <div class="input-group" id="group-autodebit">
                             <label style="display: flex; align-items: center; gap: 8px; font-size: 15px; cursor: pointer; color: var(--primary);"><input type="checkbox" id="trx-autodebit" style="width: 20px; height: 20px; cursor: pointer;">Ativar Débito Automático</label>
                         </div>
-                        <div class="input-group"><label style="color: #64748b;">Repetir (Meses / Parcelas)</label><input type="number" id="trx-installments" value="1" min="1" max="360"></div>
+                        <div class="input-group"><label style="color: var(--muted);">Repetir (Meses / Parcelas)</label><input type="number" id="trx-installments" value="1" min="1" max="360"></div>
                     </div>
                     <p id="card-purchase-note" class="report-muted" hidden>Compra de cartão: informe a data da compra; o vencimento será calculado no servidor. O valor informado é o valor de cada parcela.</p>
                     <button id="btn-add-trx" class="btn primary" style="margin-top: 10px;">Gravar Lançamento</button>
@@ -170,7 +174,7 @@
                     <h1>Relatório Anual Consolidado</h1>
                     <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                         <input type="number" id="report-year" min="2020" max="2100" class="date-picker" style="width: 105px;">
-                        <button type="button" id="btn-export-year-csv" class="btn primary" style="width: auto; background-color: var(--success);">📥 Lançamentos (CSV)</button>
+                        <button type="button" id="btn-export-year-csv" class="btn primary" style="width: auto; ">📥 Lançamentos (CSV)</button>
                         <button type="button" id="btn-export-summary-csv" class="btn outline" style="width: auto;">📊 Resumo Mensal (CSV)</button>
                     </div>
                 </div>
@@ -179,13 +183,13 @@
                     <div class="summary-card income-card"><h4>Receitas Liquidadas (Ano)</h4><h2 id="rep-year-income">R$ 0,00</h2></div>
                     <div class="summary-card expense-card"><h4>Despesas Liquidadas (Ano)</h4><h2 id="rep-year-expense">R$ 0,00</h2></div>
                     <div class="summary-card"><h4>Balanço Líquido (Ano)</h4><h2 id="rep-year-balance">R$ 0,00</h2></div>
-                    <div class="summary-card"><h4>Despesas Pendentes (Ano)</h4><h2 id="rep-year-pending" style="color: #d97706;">R$ 0,00</h2></div>
+                    <div class="summary-card"><h4>Despesas Pendentes (Ano)</h4><h2 id="rep-year-pending">R$ 0,00</h2></div>
                 </div>
 
                 <div class="card" style="margin-bottom: 24px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
                         <h3 style="color: var(--primary); margin: 0;">Evolução Mês a Mês</h3>
-                        <div style="display: flex; gap: 12px; font-size: 12px; color: #475569; font-weight: 600;">
+                        <div style="display: flex; gap: 12px; font-size: 12px; color: var(--muted); font-weight: 600;">
                             <span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--success);margin-right:4px;"></i>Receitas Pagas</span>
                             <span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--danger);margin-right:4px;"></i>Despesas Pagas</span>
                         </div>
@@ -193,7 +197,7 @@
                     <p class="report-muted">Saldo de abertura: <strong id="report-opening">—</strong> · Saldo de fechamento: <strong id="report-closing">—</strong></p>
                     <p id="report-message" role="status" aria-live="polite"></p>
                     <div id="annual-visual-chart" class="annual-bars-grid" aria-label="Comparação mensal de receitas e despesas pagas"></div>
-                    <div style="overflow-x: auto;">
+                    <div class="report-table-wrap" role="region" aria-label="Relatório mensal, tabela com rolagem horizontal" tabindex="0">
                         <table class="report-table">
                             <thead>
                                 <tr>
@@ -315,24 +319,24 @@
                 <h1>Configurações do Perfil</h1>
                 <div class="card form-card" style="margin-bottom: 24px;">
                     <h3 style="color: var(--success);">Receitas Fixas (Automação Individual)</h3>
-                    <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">Cada membro da família pode configurar o próprio salário e vale-alimentação para somar ao orçamento compartilhado.</p>
+                    <p style="font-size: 13px; color: var(--muted); margin-bottom: 15px;">Cada membro da família pode configurar o próprio salário e vale-alimentação para somar ao orçamento compartilhado.</p>
                     <div class="form-grid">
                         <div class="input-group"><label>Salário Líquido (R$)</label><input type="number" id="set-salary" step="0.01"></div>
                         <div class="input-group"><label>Vale Alimentação (R$)</label><input type="number" id="set-va" step="0.01"></div>
                         <div class="input-group"><label>Dia Fixo do VA</label><input type="number" id="set-va-day" min="1" max="31"></div>
                     </div>
-                    <button id="btn-save-settings" class="btn primary" style="margin-top: 10px; background-color: var(--success);">Gravar Inteligência Financeira</button>
+                    <button id="btn-save-settings" class="btn primary" style="margin-top: 10px; ">Gravar Inteligência Financeira</button>
                     <p id="settings-msg" class="msg"></p>
                 </div>
 
                 <div id="admin-budgets-panel" class="card form-card" style="display: none; margin-bottom: 24px;">
-                    <h3 style="color: #d97706;">🎯 Metas de Gastos por Categoria (Administrador)</h3>
-                    <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">Defina o teto mensal por categoria. O Dashboard alertará automaticamente quando os gastos atingirem 80% ou ultrapassarem 100% do limite.</p>
+                    <h3 style="color: var(--primary-hover);">🎯 Metas de Gastos por Categoria (Administrador)</h3>
+                    <p style="font-size: 13px; color: var(--muted); margin-bottom: 15px;">Defina o teto mensal por categoria. O Dashboard alertará automaticamente quando os gastos atingirem 80% ou ultrapassarem 100% do limite.</p>
                     <div class="form-grid">
                         <div class="input-group"><label>Categoria</label><input type="text" id="budget-category" placeholder="Ex: Alimentação" list="category-list"></div>
                         <div class="input-group"><label>Limite Mensal (R$)</label><input type="number" id="budget-limit" placeholder="800.00" step="0.01" min="1"></div>
                     </div>
-                    <button id="btn-save-budget" class="btn primary" style="width: auto; background-color: #d97706;">Salvar Meta</button>
+                    <button id="btn-save-budget" class="btn primary" style="width: auto; ">Salvar Meta</button>
                     <p id="budget-msg" class="msg"></p>
                     <ul id="budgets-list" class="expense-list" style="margin-top: 15px;"></ul>
                 </div>
@@ -341,29 +345,29 @@
                     <h3 style="color: var(--primary);">👨‍👩‍👧 Módulo Família e Permissões</h3>
                     
                     <div id="admin-family-panel" style="display: none; margin-top: 15px;">
-                        <p style="font-size: 13px; color: #475569; margin-bottom: 12px;">Você é o <strong>Administrador</strong> deste grupo financeiro. Gere um código válido por 48h para vincular outro membro (somente você pode excluir lançamentos e alterar metas).</p>
+                        <p style="font-size: 13px; color: var(--muted); margin-bottom: 12px;">Você é o <strong>Administrador</strong> deste grupo financeiro. Gere um código válido por 48h para vincular outro membro (somente você pode excluir lançamentos e alterar metas).</p>
                         <button id="btn-generate-invite" class="btn primary" style="width: auto;">🔑 Gerar Código de Convite</button>
                         
-                        <div id="invite-code-box" style="display: none; margin-top: 15px; padding: 14px; background: #f0f9ff; border: 1px dashed #0284c7; border-radius: 8px;">
-                            <span style="font-size: 12px; color: #0369a1; display: block;">Envie este código para o membro inserir após criar a conta:</span>
+                        <div id="invite-code-box" style="display: none; margin-top: 15px; padding: 14px; background: var(--accent-soft); border: 1px dashed var(--primary-hover); border-radius: 8px;">
+                            <span style="font-size: 12px; color: var(--primary-hover); display: block;">Envie este código para o membro inserir após criar a conta:</span>
                             <div style="display: flex; align-items: center; gap: 10px; margin-top: 6px;">
-                                <strong id="generated-invite-code" style="font-size: 20px; letter-spacing: 2px; color: #0f172a;"></strong>
+                                <strong id="generated-invite-code" style="font-size: 20px; letter-spacing: 2px; color: var(--text);"></strong>
                                 <button id="btn-copy-invite" class="btn outline" style="width: auto; padding: 6px 12px; font-size: 12px;">📋 Copiar</button>
                             </div>
                         </div>
                         <p id="family-msg" class="msg"></p>
 
-                        <h4 style="margin-top: 20px; margin-bottom: 10px; color: #334155;">Integrantes Vinculados</h4>
+                        <h4 style="margin-top: 20px; margin-bottom: 10px; color: var(--text);">Integrantes Vinculados</h4>
                         <ul id="family-members-list" class="expense-list"></ul>
                     </div>
 
-                    <div id="member-family-panel" style="display: none; margin-top: 15px; padding: 12px; background: #f8fafc; border-radius: 8px; border: 1px solid var(--border);">
-                        <p style="font-size: 13px; color: #334155; margin: 0;">Você está conectado como <strong>Membro da Família</strong>. Você pode visualizar o painel completo, acompanhar as metas de orçamento, lançar receitas/despesas e anexar comprovantes.</p>
+                    <div id="member-family-panel" style="display: none; margin-top: 15px; padding: 12px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border);">
+                        <p style="font-size: 13px; color: var(--text); margin: 0;">Você está conectado como <strong>Membro da Família</strong>. Você pode visualizar o painel completo, acompanhar as metas de orçamento, lançar receitas/despesas e anexar comprovantes.</p>
                     </div>
 
                     <div id="join-family-panel" style="margin-top: 20px; padding-top: 18px; border-top: 1px dashed var(--border);">
-                        <h4 style="color: #334155; margin-bottom: 8px;">Vincular-se a um Grupo Familiar</h4>
-                        <p style="font-size: 12px; color: #64748b; margin-bottom: 10px;">Recebeu um código de convite de um Administrador? Insira abaixo para compartilhar o mesmo painel financeiro.</p>
+                        <h4 style="color: var(--text); margin-bottom: 8px;">Vincular-se a um Grupo Familiar</h4>
+                        <p style="font-size: 12px; color: var(--muted); margin-bottom: 10px;">Recebeu um código de convite de um Administrador? Insira abaixo para compartilhar o mesmo painel financeiro.</p>
                         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
                             <input type="text" id="invite-code-input" placeholder="Ex: FAM-A1B2C3" style="max-width: 220px; text-transform: uppercase;">
                             <button id="btn-redeem-invite" class="btn primary" style="width: auto;">Vincular Conta</button>
@@ -379,7 +383,7 @@
         <div class="modal-box animate-fade-in">
             <h3>🔒 Anexar Comprovante</h3>
             <p>Para considerar esta despesa como liquidada, é necessário anexar o comprovante de pagamento (Imagem ou PDF).</p>
-            <input type="file" id="receipt-file" accept="image/*,application/pdf" style="margin: 15px 0; border: 1px dashed var(--primary); background: #f8fafc;">
+            <input type="file" id="receipt-file" accept="image/*,application/pdf" style="margin: 15px 0; border: 1px dashed var(--primary); background: var(--bg);">
             <div style="display: flex; gap: 10px;">
                 <button id="btn-cancel-receipt" class="btn danger outline">Cancelar</button>
                 <button id="btn-confirm-receipt" class="btn primary">Anexar e Pagar</button>

@@ -6,6 +6,7 @@ import { setupHistory, safeReceiptUrl } from './history.js';
 import { setupGoals, fetchGoalDeltas, applyGoalDeltas } from './goals.js';
 import { setupPlanning } from './planning.js';
 import { setupAdmin } from './admin.js';
+import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
 
 const ui = {
@@ -100,7 +101,7 @@ function resetFamilyContext() {
     ui.inviteCodeBox.style.display = 'none';
     ui.generatedInviteCode.textContent = '';
     for (const el of [ui.transactionsList,ui.walletBalancesContainer,ui.categoryCharts,ui.familyMembersList,ui.budgetsList]) el.replaceChildren();
-    for (const el of [ui.summaryIncome,ui.summaryExpense,ui.summaryPrevious,ui.summaryTotal]) el.textContent = '—';
+    for (const el of [ui.summaryIncome,ui.summaryExpense,ui.summaryPrevious,ui.summaryTotal]) {el.textContent = '—';setAmountTone(el,0);}
     document.getElementById('btn-export-month-csv').disabled = true;
     ui.btnAddTrx.disabled = true;
     reports.reset();
@@ -225,7 +226,7 @@ supabase.auth.onAuthStateChange((event, session) => {
 
 ui.loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    ui.authMsg.style.color = '#333';
+    ui.authMsg.style.color = 'var(--text)';
     ui.authMsg.textContent = 'Entrando...';
     const { error } = await supabase.auth.signInWithPassword({
         email: document.getElementById('login-email').value,
@@ -236,7 +237,7 @@ ui.loginForm.addEventListener('submit', async (e) => {
 
 ui.registerForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    ui.authMsg.style.color = '#333';
+    ui.authMsg.style.color = 'var(--text)';
     ui.authMsg.textContent = 'Criando conta...';
     const fullName = document.getElementById('reg-name').value.trim();
     const { error } = await supabase.auth.signUp({
@@ -250,7 +251,7 @@ ui.registerForm.addEventListener('submit', async (e) => {
 
 ui.forgotForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    ui.authMsg.style.color = '#333';
+    ui.authMsg.style.color = 'var(--text)';
     ui.authMsg.textContent = 'Enviando link...';
     const { error } = await supabase.auth.resetPasswordForEmail(
         document.getElementById('forgot-email').value,
@@ -267,7 +268,7 @@ document.getElementById('btn-logout').addEventListener('click', () => {
 ui.btnSaveSettings.addEventListener('click', async () => {
     if (!confirm('Deseja atualizar a inteligência financeira do seu perfil?')) return;
     ui.settingsMsg.textContent = 'Salvando automações...';
-    ui.settingsMsg.style.color = '#333';
+    ui.settingsMsg.style.color = 'var(--text)';
     const { data, error } = await supabase.auth.updateUser({
         data: {
             fixed_salary: parseFloat(ui.setSalary.value) || 0,
@@ -336,12 +337,12 @@ async function loadBudgets() {
     groupBudgets = data || [];
     if (currentUserRole === 'admin' && ui.budgetsList) {
         if (groupBudgets.length === 0) {
-            ui.budgetsList.innerHTML = '<li style="color:#94a3b8; font-size:13px;">Nenhuma meta cadastrada.</li>';
+            ui.budgetsList.innerHTML = '<li style="color:var(--muted); font-size:13px;">Nenhuma meta cadastrada.</li>';
         } else {
             ui.budgetsList.innerHTML = groupBudgets.map(b => `
                 <li class="expense-item type-expense" style="padding: 10px 14px;">
                     <div class="item-info"><strong>📂 ${escapeHtml(b.category_name)}</strong></div>
-                    <div class="item-value"><div style="font-weight:700; color:#d97706;">Teto: R$ ${Number(b.monthly_limit).toFixed(2).replace('.', ',')}</div></div>
+                    <div class="item-value"><div style="font-weight:700; color:var(--primary-hover);">Teto: R$ ${Number(b.monthly_limit).toFixed(2).replace('.', ',')}</div></div>
                     <div class="actions-cell"><button class="btn-icon btn-delete-budget" data-id="${b.id}" title="Excluir meta">🗑️</button></div>
                 </li>
             `).join('');
@@ -394,7 +395,7 @@ async function loadFamilyMembers() {
     if (error) throw error;
     if (group !== currentGroupId || user !== currentUserId) return;
     if (!data || data.length === 0) {
-        ui.familyMembersList.innerHTML = '<li style="color:#94a3b8; font-size:13px;">Nenhum membro adicional vinculado.</li>';
+        ui.familyMembersList.innerHTML = '<li style="color:var(--muted); font-size:13px;">Nenhum membro adicional vinculado.</li>';
         return;
     }
     ui.familyMembersList.innerHTML = data.map(m => {
@@ -448,7 +449,7 @@ ui.btnRedeemInvite.addEventListener('click', async () => {
     if (!confirm('Ao vincular-se a um grupo familiar, sua visualização passará a exibir o painel compartilhado. Deseja continuar?')) return;
 
     ui.btnRedeemInvite.disabled = true;
-    ui.joinFamilyMsg.style.color = '#333';
+    ui.joinFamilyMsg.style.color = 'var(--text)';
     ui.joinFamilyMsg.textContent = 'Validando código...';
 
     const label = userMetadata.full_name || ui.userName.textContent || 'Membro';
@@ -485,20 +486,8 @@ function getFifthBusinessDay(year, month) {
 }
 
 function renderWalletBalances(walletTotals) {
-    const walletMeta = {
-        'Conta Principal': { icon: '🏦', bg: '#f0f9ff', border: '#bae6fd' },
-        'Vale Alimentação': { icon: '🛒', bg: '#f0fdf4', border: '#bbf7d0' },
-        'Cartão de Crédito': { icon: '💳', bg: '#fef2f2', border: '#fecaca' }
-    };
-
-    ui.walletBalancesContainer.innerHTML = Object.entries(walletTotals).map(([wallet, val]) => {
-        const meta = walletMeta[wallet] || { icon: '💼', bg: '#f8fafc', border: '#e2e8f0' };
-        const color = val >= 0 ? 'var(--success)' : 'var(--danger)';
-        return `<div style="background:${meta.bg}; border:1px solid ${meta.border}; border-radius:8px; padding:12px 14px;">
-            <div style="font-size:12px; color:#475569; font-weight:600;">${meta.icon} ${escapeHtml(wallet)}</div>
-            <div style="font-size:18px; font-weight:700; color:${color}; margin-top:4px;">R$ ${val.toFixed(2).replace('.', ',')}</div>
-        </div>`;
-    }).join('');
+    const icons={'Conta Principal':'🏦','Vale Alimentação':'🛒','Cartão de Crédito':'💳','Reserva':'💼','Caixinhas':'🎯'};
+    ui.walletBalancesContainer.innerHTML=Object.entries(walletTotals).map(([wallet,val])=>`<div class="wallet-balance"><div class="wallet-balance-label">${icons[wallet]||'💼'} ${escapeHtml(wallet)}</div><div class="wallet-balance-value amount-${amountTone(val)}">${formatBRL(val)}</div></div>`).join('');
 }
 
 function renderCategoryCharts(categoryTotals) {
@@ -525,7 +514,7 @@ function renderCategoryCharts(categoryTotals) {
     const totalDespesasGeral = Object.values(categoryTotals).reduce((a, b) => a + b, 0);
 
     if (entries.length === 0) {
-        ui.categoryCharts.innerHTML = '<p style="color:#94a3b8; font-size: 13px;">Nenhuma despesa ou meta registada neste mês.</p>';
+        ui.categoryCharts.innerHTML = '<p style="color:var(--muted); font-size: 13px;">Nenhuma despesa ou meta registada neste mês.</p>';
         return;
     }
 
@@ -538,16 +527,16 @@ function renderCategoryCharts(categoryTotals) {
 
             if (rawPct >= 100) {
                 barColor = 'var(--danger)';
-                alertBadge = '<span class="badge badge-pending" style="background:#fee2e2; color:#b91c1c; margin-left:6px;">🚨 Limite Excedido</span>';
+                alertBadge = '<span class="badge badge-limit" style="margin-left:6px;">🚨 Limite Excedido</span>';
             } else if (rawPct >= 80) {
-                barColor = '#f59e0b';
+                barColor = 'var(--primary)';
                 alertBadge = '<span class="badge badge-pending" style="margin-left:6px;">⚠️ Próximo do Teto</span>';
             }
 
             return `<div class="animate-fade-in" style="margin-bottom: 12px;">
                 <div class="chart-label">
                     <span>${escapeHtml(item.label)} ${alertBadge}</span>
-                    <span class="chart-value">R$ ${item.spent.toFixed(2)} <span style="color:#64748b; font-weight:normal; font-size:12px;">/ R$ ${item.limit.toFixed(2)} (${rawPct.toFixed(0)}%)</span></span>
+                    <span class="chart-value">R$ ${item.spent.toFixed(2)} <span style="color:var(--muted); font-weight:normal; font-size:12px;">/ R$ ${item.limit.toFixed(2)} (${rawPct.toFixed(0)}%)</span></span>
                 </div>
                 <div class="chart-bar-bg"><div class="chart-bar-fill" style="width: ${barWidth}%; background-color: ${barColor};"></div></div>
             </div>`;
@@ -555,8 +544,8 @@ function renderCategoryCharts(categoryTotals) {
             const pct = totalDespesasGeral > 0 ? (item.spent / totalDespesasGeral) * 100 : 0;
             return `<div class="animate-fade-in" style="margin-bottom: 12px;">
                 <div class="chart-label">
-                    <span>${escapeHtml(item.label)} <span style="font-size:11px; color:#94a3b8; font-weight:normal;">(sem meta)</span></span>
-                    <span class="chart-value">R$ ${item.spent.toFixed(2)} <span style="color:#64748b; font-weight:normal; font-size:12px;">(${pct.toFixed(0)}%)</span></span>
+                    <span>${escapeHtml(item.label)} <span style="font-size:11px; color:var(--muted); font-weight:normal;">(sem meta)</span></span>
+                    <span class="chart-value">R$ ${item.spent.toFixed(2)} <span style="color:var(--muted); font-weight:normal; font-size:12px;">(${pct.toFixed(0)}%)</span></span>
                 </div>
                 <div class="chart-bar-bg"><div class="chart-bar-fill" style="width: ${pct}%;"></div></div>
             </div>`;
@@ -573,7 +562,7 @@ function renderTransactionsList() {
     });
 
     if (filtered.length === 0) {
-        ui.transactionsList.innerHTML = '<p style="text-align:center; color:#94a3b8; padding: 20px;">Nenhum lançamento encontrado para os filtros selecionados.</p>';
+        ui.transactionsList.innerHTML = '<p style="text-align:center; color:var(--muted); padding: 20px;">Nenhum lançamento encontrado para os filtros selecionados.</p>';
         return;
     }
 
@@ -591,7 +580,7 @@ function renderTransactionsList() {
         const installText = t.installment_info ? ` <i>(${escapeHtml(t.installment_info)})</i>` : '';
         const receiptUrl = safeReceiptUrl(t.receipt_url);
         const receiptHtml = receiptUrl ? `<a href="${escapeHtml(receiptUrl)}" target="_blank" rel="noopener noreferrer" class="receipt-link">📎 Ver Recibo</a>` : '';
-        const authorTag = t.created_by_name ? `<span style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-size:11px; color:#475569;">👤 ${escapeHtml(t.created_by_name)}</span>` : '';
+        const authorTag = t.created_by_name ? `<span class="author-tag">👤 ${escapeHtml(t.created_by_name)}</span>` : '';
         const managedCard=Boolean(t.card_reference_date);
         const deleteBtnHtml = isAdmin && !(managedCard && t.status==='paid') ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
 
@@ -754,9 +743,12 @@ async function loadTransactionsInternal(group,user,month,automate) {
     const finalTotalBalance = previousBalance + (totalIncome - totalExpense);
     ui.summaryIncome.textContent = `R$ ${totalIncome.toFixed(2).replace('.', ',')}`;
     ui.summaryExpense.textContent = `R$ ${totalExpense.toFixed(2).replace('.', ',')}`;
-    ui.summaryPrevious.textContent = `${previousBalance >= 0 ? '+' : ''} R$ ${previousBalance.toFixed(2).replace('.', ',')}`;
-    ui.summaryPrevious.style.color = previousBalance >= 0 ? '#10b981' : '#fca5a5';
-    ui.summaryTotal.textContent = `R$ ${finalTotalBalance.toFixed(2).replace('.', ',')}`;
+    ui.summaryPrevious.textContent = signedBRL(previousBalance);
+    ui.summaryTotal.textContent = formatBRL(finalTotalBalance);
+    ui.summaryIncome.textContent = formatBRL(totalIncome);
+    ui.summaryExpense.textContent = formatBRL(totalExpense);
+    setAmountTone(ui.summaryPrevious,previousBalance);setAmountTone(ui.summaryTotal,finalTotalBalance);
+    setAmountTone(ui.summaryIncome,totalIncome);setAmountTone(ui.summaryExpense,-totalExpense);
     await planning.refresh(group,range.before,walletTotals.Caixinhas||0);
 }
 

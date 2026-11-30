@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { amountTone, setAmountTone } from './presentation.js';
 
 const months = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -122,7 +123,8 @@ function render(report) {
     $('rep-year-pending').textContent = money(report.total.pending);
     $('report-opening').textContent = money(report.opening);
     $('report-closing').textContent = money(report.closing);
-    $('annual-monthly-tbody').innerHTML = report.rows.map(r => `<tr><th scope="row">${r.month}</th><td>${money(r.income)}</td><td>${money(r.expense)}</td><td>${money(r.pending)}</td><td class="${r.balance < 0 ? 'report-negative' : 'report-positive'}">${money(r.balance)}</td><td class="${r.accumulated < 0 ? 'report-negative' : 'report-positive'}">${money(r.accumulated)}</td></tr>`).join('');
+    for(const [id,value] of [['rep-year-income',report.total.income],['rep-year-expense',-report.total.expense],['rep-year-balance',report.total.balance],['rep-year-pending',-report.total.pending],['report-opening',report.opening],['report-closing',report.closing]])setAmountTone($(id),value);
+    $('annual-monthly-tbody').innerHTML = report.rows.map(r => `<tr><th scope="row">${r.month}</th><td class="amount-${amountTone(r.income)}">${money(r.income)}</td><td class="amount-${amountTone(-r.expense)}">${money(r.expense)}</td><td class="amount-${amountTone(-r.pending)}">${money(r.pending)}</td><td class="amount-${amountTone(r.balance)}">${money(r.balance)}</td><td class="amount-${amountTone(r.accumulated)}">${money(r.accumulated)}</td></tr>`).join('');
     const max = Math.max(1, ...report.rows.flatMap(r => [r.income,r.expense]));
     const h = n => Math.min(100,Math.max(0,n/max*100));
     $('annual-visual-chart').innerHTML = report.rows.map(r => `<div class="annual-month" title="${r.month}: receitas ${money(r.income)}; despesas ${money(r.expense)}"><div class="annual-bar-pair"><div class="annual-bar annual-income" style="height:${h(r.income)}%"></div><div class="annual-bar annual-expense" style="height:${h(r.expense)}%"></div></div><span>${r.month.slice(0,3)}</span></div>`).join('');
