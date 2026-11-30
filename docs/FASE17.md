@@ -1,0 +1,9 @@
+# Fase 17 — Caixinhas e Metas
+
+Base: feature/fase16. Execute 015 e 016 antes de 017. Faça backup e execute integralmente supabase/migrations/017_caixinhas_metas.sql. A verificação deve retornar savings_goals e savings_movements com rowsecurity=true. Abra o Preview feature/fase17, Ctrl+F5.
+
+Administrador cria, edita, arquiva caixinhas vazias e reativa. Integrantes consultam e podem usar Guardar dinheiro e Resgatar entre Conta Principal e Reserva. Objetivo possui nome, valor-alvo e prazo opcional. Pode ultrapassar o alvo; saldo da caixinha não fica negativo. Data do movimento é a data corrente em São Paulo. Histórico de 50 por página. Não excluímos movimentações. O tipo interno deposit é mantido.
+
+Guardar dinheiro verifica saldo contábil da carteira hoje, usando due_date/status e movimentos internos. A RPC usa a mesma trava por grupo da fase 15, impede resgates excessivos e repetição do ID. Não é garantia de saldo bancário nem trava geral de despesas/transferências antigas: outros fluxos continuam podendo gerar saldo negativo. RLS e RPCs restringem o grupo; escrita direta nas novas tabelas revogada. O Dashboard separa Caixinhas e mostra valores fora delas, mantendo o consolidado e relatório anual inalterados. CSV de lançamentos não inclui movimentos de caixinhas.
+
+Homologar com dados fictícios: criar meta R$ 1000; guardar R$ 100 de carteira com saldo suficiente, conferir saldo livre -100, Caixinhas +100, consolidado igual; resgatar R$ 40, conferir 60; tentar resgatar 61 (falha); tentar guardar mais que o saldo disponível (falha); abrir nas duas contas, testar simultaneidade, editar, arquivar após zerar, reativar, consultar histórico; verificar RLS com outro grupo. Não use a main antiga durante testes: ignora movimentos da fase 15/17. Não foi executada migração nem homologação real pelo assistente. Fases 15/16 ainda requerem testes completos.

@@ -48,6 +48,7 @@
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
                 <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
+                <button class="menu-item" data-target="view-goals">🎯 Caixinhas e Metas</button>
                 <button class="menu-item" data-target="view-settings">⚙️ Configurações</button>
             </nav>
             <div class="sidebar-footer">
@@ -79,6 +80,7 @@
                 <div class="card" style="margin-bottom: 24px; padding: 16px 20px;">
                     <h4 style="color: #475569; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">Saldos Reais por Carteira</h4>
                     <p id="wallet-migration-note" class="report-muted" hidden>Carteiras internas aguardando instalação da Fase 15.</p>
+                    <p id="goal-dashboard-note" class="report-muted" hidden></p>
                     <div id="wallet-balances-container" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;"></div>
                 </div>
 
@@ -240,6 +242,25 @@
                 </div>
             </section>
 
+
+            <section id="view-goals" class="app-view animate-fade-in" style="display:none">
+                <div class="header-actions" style="flex-wrap:wrap;gap:12px"><h1>Caixinhas e Metas</h1><button id="goal-add" class="btn primary" type="button" style="width:auto" hidden>+ Nova caixinha</button></div>
+                <p id="goals-install" class="report-muted">Aguardando a migração SQL da Fase 17.</p>
+                <p id="goals-message" class="msg" role="status"></p>
+                <div id="goals-content" hidden>
+                    <div class="summary-cards">
+                        <div class="summary-card income-card"><h4>Total nas caixinhas</h4><h2 id="goals-total">—</h2></div>
+                        <div class="summary-card"><h4>Conta Principal · saldo hoje</h4><h2 id="goals-free-main">—</h2></div>
+                        <div class="summary-card"><h4>Reserva · saldo hoje</h4><h2 id="goals-free-reserve">—</h2></div>
+                    </div>
+                    <p class="report-muted">Guardar ou resgatar dinheiro não gera receitas ou despesas. Movimentações registradas na data atual (São Paulo). As caixinhas são compartilhadas pela família.</p>
+                    <div id="goals-list" class="phase17-grid"></div>
+                    <div class="card" style="margin-top:24px"><h3>Histórico das caixinhas</h3><ul id="goal-history" class="expense-list"></ul>
+                        <div class="phase16-pager"><button id="goal-prev" class="btn outline" type="button" disabled>Anterior</button><span id="goal-page">Página 1</span><button id="goal-next" class="btn outline" type="button" disabled>Próxima</button></div>
+                    </div>
+                </div>
+            </section>
+
             <section id="view-settings" class="app-view animate-fade-in" style="display: none;">
                 <h1>Configurações do Perfil</h1>
                 <div class="card form-card" style="margin-bottom: 24px;">
@@ -357,6 +378,27 @@
             <div class="input-group"><label for="history-file">Novo arquivo (até 10 MB)</label><input id="history-file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></div>
             <p id="history-receipt-message" class="msg" role="alert"></p>
             <div class="phase15-actions"><button id="history-receipt-cancel" class="btn outline" type="button">Cancelar</button><button class="btn primary" type="submit">Salvar comprovante</button></div>
+        </form>
+    </dialog>
+
+
+    <dialog id="goal-dialog" class="phase15-dialog">
+        <form id="goal-form">
+            <h3 id="goal-heading">Nova caixinha</h3>
+            <div class="input-group"><label for="goal-name">Nome do objetivo</label><input id="goal-name" maxlength="100" required></div>
+            <div class="input-group"><label for="goal-target">Valor-alvo (R$)</label><input id="goal-target" type="number" min="0.01" max="1000000000" step="0.01" required></div>
+            <div class="input-group"><label for="goal-date">Prazo (opcional)</label><input id="goal-date" type="date" min="2020-01-01" max="2100-12-31"></div>
+            <p id="goal-form-msg" class="msg" role="alert"></p>
+            <div class="phase15-actions"><button id="goal-cancel" class="btn outline" type="button">Cancelar</button><button class="btn primary" type="submit">Salvar meta</button></div>
+        </form>
+    </dialog>
+    <dialog id="goal-move-dialog" class="phase15-dialog">
+        <form id="goal-move-form">
+            <h3 id="goal-move-heading">Movimentar caixinha</h3><p id="goal-move-detail" class="report-muted"></p>
+            <div class="input-group"><label id="goal-wallet-label" for="goal-wallet">Carteira</label><select id="goal-wallet"><option>Conta Principal</option><option>Reserva</option></select></div>
+            <div class="input-group"><label for="goal-move-amount">Valor (R$)</label><input id="goal-move-amount" type="number" min="0.01" max="1000000000" step="0.01" required></div>
+            <p id="goal-move-msg" class="msg" role="alert"></p>
+            <div class="phase15-actions"><button id="goal-move-cancel" class="btn outline" type="button">Cancelar</button><button class="btn primary" type="submit">Confirmar</button></div>
         </form>
     </dialog>
 

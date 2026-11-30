@@ -3,6 +3,7 @@ import { setupReports, fetchTransactions, monthRange } from './reports.js';
 import { createFamilySync } from './family-sync.js';
 import { setupWallets, fetchWalletMovements, applyWalletMovements } from './wallets.js';
 import { setupHistory, safeReceiptUrl } from './history.js';
+import { setupGoals, fetchGoalDeltas, applyGoalDeltas } from './goals.js';
 /* FASE 14 */
 
 const ui = {
@@ -54,6 +55,7 @@ const historyModule=setupHistory({getGroupId:()=>currentGroupId,getUserId:()=>cu
     document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     void loadTransactions({automate:false});
 }});
+const goalsModule=setupGoals({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -93,6 +95,8 @@ function resetFamilyContext() {
     reports.reset();
     wallets.reset();
     historyModule.reset();
+    goalsModule.reset();
+    document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
 }
 
@@ -116,6 +120,7 @@ menuItems.forEach(item => {
         if (currentGroupId && target === 'view-reports') void reports.refresh();
         if (currentGroupId && target === 'view-wallets') void wallets.refresh();
         if (currentGroupId && target === 'view-history') void historyModule.refreshIfVisible();
+        if (currentGroupId && target === 'view-goals') void goalsModule.refresh();
         if (currentGroupId && target === 'view-dashboard') familySync.schedule();
     });
 });
@@ -304,7 +309,7 @@ async function initDashboard(user) {
     if (!stillCurrent() || currentGroupId !== data.financial_group_id) return;
     ui.btnAddTrx.disabled = false;
     document.getElementById('btn-export-month-csv').disabled = false;
-    familySync.start(currentGroupId, wallets.isAvailable());
+    familySync.start(currentGroupId, wallets.isAvailable(), goalsModule.isAvailable());
 }
 
 async function loadBudgets() {
@@ -600,6 +605,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
             await reports.refreshIfVisible();
             await wallets.refreshIfVisible();
             await historyModule.refreshIfVisible();
+            await goalsModule.refreshIfVisible();
         }
     });
     dashboardQueue = job;
@@ -711,6 +717,17 @@ async function loadTransactionsInternal(group,user,month,automate) {
     document.getElementById('wallet-migration-note').hidden=movements!==null;
     if(movements!==null) applyWalletMovements(walletTotals,movements);
     else delete walletTotals.Reserva;
+    const goalDeltas=await fetchGoalDeltas(group,range.before);
+    if(!stillCurrent())return;
+    goalsModule.setAvailable(goalDeltas!==null);
+    const goalNote=document.getElementById('goal-dashboard-note');
+    goalNote.hidden=goalDeltas===null;
+    if(goalDeltas!==null){
+        const saved=applyGoalDeltas(walletTotals,goalDeltas);
+        const free=(walletTotals['Conta Principal']||0)+(walletTotals.Reserva||0);
+        const fmt=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+        goalNote.textContent='Reservado nas caixinhas: '+fmt(saved)+' · Conta Principal + Reserva (fora das caixinhas): '+fmt(free)+'. O saldo consolidado inclui os objetivos.';
+    }
     renderWalletBalances(walletTotals);
     renderCategoryCharts(categoryTotals);
     renderTransactionsList();
