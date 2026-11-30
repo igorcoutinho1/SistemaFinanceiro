@@ -120,3 +120,12 @@ input:focus, select:focus { border-color: var(--primary); }
 .phase15-dialog::backdrop{background:#0f172ab3}
 .phase15-dialog h3{margin-bottom:16px;color:var(--primary-hover)}
 .phase15-actions{display:flex;gap:8px;margin-top:12px}
+
+/* Fase 16 */
+.phase16-feedback:empty{display:none}
+.phase16-feedback{margin:0 0 12px;color:var(--primary-hover);font-size:14px;font-weight:600}
+.phase16-result{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 0;border-bottom:1px solid var(--border)}
+.phase16-result p{font-size:13px;color:#64748b;margin-top:5px;overflow-wrap:anywhere}
+.phase16-actions,.phase16-pager{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.phase16-actions .btn,.phase16-pager .btn{width:auto;padding:8px 12px}
+.phase16-pager{justify-content:space-between;margin-top:16px;font-size:13px}

@@ -47,6 +47,7 @@
                 <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
+                <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
                 <button class="menu-item" data-target="view-settings">⚙️ Configurações</button>
             </nav>
             <div class="sidebar-footer">
@@ -55,6 +56,7 @@
         </aside>
 
         <main class="main-content">
+            <p id="phase16-feedback" role="status" class="phase16-feedback"></p>
             <section id="view-dashboard" class="app-view active animate-fade-in">
                 <div class="header-actions" style="flex-wrap: wrap; gap: 12px;">
                     <h1>Visão Geral</h1>
@@ -217,6 +219,27 @@
                 </div>
             </section>
 
+
+            <section id="view-history" class="app-view animate-fade-in" style="display:none">
+                <h1>Busca Global</h1>
+                <div class="card" style="margin-bottom:24px">
+                    <p class="report-muted">Pesquise descrição, categoria, autor, carteira ou valor exato em todo o histórico familiar.</p>
+                    <form id="history-search">
+                        <div class="form-grid">
+                            <div class="input-group"><label for="history-term">Pesquisa</label><input id="history-term" maxlength="200" placeholder="Ex.: Mercado ou 150,00"></div>
+                            <div class="input-group"><label for="history-status">Status</label><select id="history-status"><option value="all">Todos</option><option value="pending">Pendentes</option><option value="paid">Pagos</option></select></div>
+                            <div class="input-group"><label for="history-type">Tipo</label><select id="history-type"><option value="all">Todos</option><option value="income">Receitas</option><option value="expense">Despesas</option></select></div>
+                        </div>
+                        <button class="btn primary" type="submit">Pesquisar histórico</button>
+                    </form>
+                </div>
+                <div class="card">
+                    <p id="history-message" role="status" class="report-muted">Pesquise em todo o histórico familiar.</p>
+                    <ul id="history-results" class="expense-list"></ul>
+                    <div class="phase16-pager"><button id="history-prev" class="btn outline" type="button" disabled>Anterior</button><span id="history-page">Página 1</span><button id="history-next" class="btn outline" type="button" disabled>Próxima</button></div>
+                </div>
+            </section>
+
             <section id="view-settings" class="app-view animate-fade-in" style="display: none;">
                 <h1>Configurações do Perfil</h1>
                 <div class="card form-card" style="margin-bottom: 24px;">
@@ -312,6 +335,28 @@
             <div class="input-group"><label for="invoice-receipt">Comprovante (até 10 MB)</label><input id="invoice-receipt" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></div>
             <p id="invoice-pay-msg" class="msg" role="alert"></p>
             <div class="phase15-actions"><button id="close-invoice" type="button" class="btn outline">Cancelar</button><button type="submit" class="btn primary">Anexar e pagar</button></div>
+        </form>
+    </dialog>
+
+
+    <dialog id="edit-dialog" class="phase15-dialog">
+        <form id="edit-form">
+            <h3>Editar lançamento</h3><p id="edit-note" class="report-muted"></p>
+            <div class="input-group"><label for="edit-title">Descrição</label><input id="edit-title" maxlength="200" required></div>
+            <div class="input-group"><label for="edit-amount">Valor (R$)</label><input id="edit-amount" type="number" min="0.01" max="1000000000" step="0.01" required></div>
+            <div class="input-group"><label for="edit-date">Vencimento</label><input id="edit-date" type="date" min="2020-01-01" max="2100-12-31" required></div>
+            <div class="input-group"><label for="edit-category">Categoria</label><input id="edit-category" maxlength="100" list="category-list" required></div>
+            <div class="input-group"><label for="edit-wallet">Carteira</label><select id="edit-wallet"><option>Conta Principal</option><option>Vale Alimentação</option><option>Cartão de Crédito</option><option>Reserva</option></select></div>
+            <p id="edit-message" class="msg" role="alert"></p>
+            <div class="phase15-actions"><button id="edit-cancel" class="btn outline" type="button">Cancelar</button><button class="btn primary" type="submit">Salvar correção</button></div>
+        </form>
+    </dialog>
+    <dialog id="history-receipt-dialog" class="phase15-dialog">
+        <form id="history-receipt-form">
+            <h3>Gerenciar comprovante</h3><p id="history-receipt-note" class="report-muted"></p>
+            <div class="input-group"><label for="history-file">Novo arquivo (até 10 MB)</label><input id="history-file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></div>
+            <p id="history-receipt-message" class="msg" role="alert"></p>
+            <div class="phase15-actions"><button id="history-receipt-cancel" class="btn outline" type="button">Cancelar</button><button class="btn primary" type="submit">Salvar comprovante</button></div>
         </form>
     </dialog>
 

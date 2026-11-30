@@ -2,6 +2,7 @@ import { supabase } from './supabase.js';
 import { setupReports, fetchTransactions, monthRange } from './reports.js';
 import { createFamilySync } from './family-sync.js';
 import { setupWallets, fetchWalletMovements, applyWalletMovements } from './wallets.js';
+import { setupHistory, safeReceiptUrl } from './history.js';
 /* FASE 14 */
 
 const ui = {
@@ -45,6 +46,14 @@ let authGeneration = 0;
 let authInitializing = false;
 const reports = setupReports({ getGroupId: () => currentGroupId, getMonth: () => ui.filterMonth.value });
 const wallets = setupWallets({getGroupId:()=>currentGroupId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
+const historyModule=setupHistory({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true}),onOpenMonth:date=>{
+    if(!date)return;
+    ui.filterMonth.value=date.slice(0,7);
+    document.querySelector('.status-filter-btn[data-status="all"]').click();
+    ui.filterWallet.value='all';ui.filterWallet.dispatchEvent(new Event('change'));
+    document.querySelector('.menu-item[data-target="view-dashboard"]').click();
+    void loadTransactions({automate:false});
+}});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -83,6 +92,7 @@ function resetFamilyContext() {
     ui.btnAddTrx.disabled = true;
     reports.reset();
     wallets.reset();
+    historyModule.reset();
     document.getElementById('wallet-migration-note').hidden=true;
 }
 
@@ -105,6 +115,7 @@ menuItems.forEach(item => {
         document.getElementById(target).style.display = 'block';
         if (currentGroupId && target === 'view-reports') void reports.refresh();
         if (currentGroupId && target === 'view-wallets') void wallets.refresh();
+        if (currentGroupId && target === 'view-history') void historyModule.refreshIfVisible();
         if (currentGroupId && target === 'view-dashboard') familySync.schedule();
     });
 });
@@ -557,7 +568,8 @@ function renderTransactionsList() {
         const dateObj = new Date(t.due_date + 'T00:00:00');
         const dateStr = dateObj.toLocaleDateString('pt-BR').substring(0, 5);
         const installText = t.installment_info ? ` <i>(${escapeHtml(t.installment_info)})</i>` : '';
-        const receiptHtml = t.receipt_url ? `<a href="${escapeHtml(t.receipt_url)}" target="_blank" rel="noopener noreferrer" class="receipt-link">📎 Ver Recibo</a>` : '';
+        const receiptUrl = safeReceiptUrl(t.receipt_url);
+        const receiptHtml = receiptUrl ? `<a href="${escapeHtml(receiptUrl)}" target="_blank" rel="noopener noreferrer" class="receipt-link">📎 Ver Recibo</a>` : '';
         const authorTag = t.created_by_name ? `<span style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-size:11px; color:#475569;">👤 ${escapeHtml(t.created_by_name)}</span>` : '';
         const managedCard=Boolean(t.card_reference_date);
         const deleteBtnHtml = isAdmin && !(managedCard && t.status==='paid') ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
@@ -570,6 +582,8 @@ function renderTransactionsList() {
             <div class="item-value"><div class="${colorClass}">${sign} R$ ${Number(t.amount).toFixed(2)}</div></div>
             <div class="actions-cell">
                 ${managedCard ? `<span class="badge badge-auto" title="Liquidação pela aba Carteiras e Faturas">💳 Fatura</span>` : `<button class="btn-icon btn-toggle-status" data-id="${t.id}" data-status="${t.status}" data-type="${t.type}" title="Pagar / Receber / Pendente">${toggleIcon}</button>`}
+                ${historyModule.canEdit(t) ? `<button class="btn-icon btn-edit" data-id="${escapeHtml(t.id)}" title="Editar lançamento" aria-label="Editar lançamento">✏️</button>` : ''}
+                ${historyModule.canReceipt(t) ? `<button class="btn-icon btn-manage-receipt" data-id="${escapeHtml(t.id)}" title="Gerenciar comprovante" aria-label="Gerenciar comprovante">📎</button>` : ''}
                 ${deleteBtnHtml}
             </div>
         </li>`;
@@ -585,6 +599,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
         if (group === currentGroupId && user === currentUserId) {
             await reports.refreshIfVisible();
             await wallets.refreshIfVisible();
+            await historyModule.refreshIfVisible();
         }
     });
     dashboardQueue = job;
@@ -821,6 +836,11 @@ ui.transactionsList.addEventListener('click', async (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
     const id = btn.getAttribute('data-id');
+    if(btn.classList.contains('btn-edit')||btn.classList.contains('btn-manage-receipt')){
+        const t=currentMonthTransactions.find(row=>String(row.id)===id);
+        if(btn.classList.contains('btn-edit'))historyModule.openEdit(t);else historyModule.openReceipt(t);
+        return;
+    }
 
     if (btn.classList.contains('btn-toggle-status')) {
         const currentStatus = btn.getAttribute('data-status');
