@@ -67,6 +67,30 @@
                     </div>
                 </div>
                 
+
+                <p id="phase18-feedback" class="phase16-feedback" role="status"></p>
+                <p id="phase18-install" class="report-muted" hidden>Aguardando migração SQL da Fase 18.</p>
+                <div id="phase18-panel" hidden>
+                    <div class="card phase18-panel">
+                        <h3>Central de alertas de vencimento</h3>
+                        <div class="phase18-alert-grid">
+                            <div><span>Contas vencidas</span><strong id="alert-overdue" class="phase18-negative">—</strong></div>
+                            <div><span>Vencem hoje ou nos próximos 3 dias</span><strong id="alert-upcoming">—</strong></div>
+                            <div><span>Débitos automáticos próximos</span><strong id="alert-auto">—</strong></div>
+                        </div>
+                        <details><summary>Ver contas e vencimentos</summary><p id="phase18-overview-msg" class="report-muted"></p><ul id="phase18-alert-list" class="expense-list"></ul></details>
+                    </div>
+                    <div class="card phase18-panel">
+                        <h3>Saldo projetado até o fim do mês selecionado</h3>
+                        <h2 id="project-total">—</h2>
+                        <div class="phase18-alert-grid">
+                            <div><span>Saldo liquidado até o fim do mês</span><strong id="project-paid">—</strong></div>
+                            <div><span>Receitas pendentes</span><strong id="project-income" class="phase18-positive">—</strong></div>
+                            <div><span>Despesas pendentes</span><strong id="project-expense" class="phase18-negative">—</strong></div>
+                        </div>
+                        <p id="project-note" class="report-muted"></p>
+                    </div>
+                </div>
                 <div class="summary-cards">
                     <div class="summary-card" style="background: linear-gradient(135deg, #0ea5e9, #0284c7); color: white; border: none;">
                         <h4 style="color: #e0f2fe;">Saldo Real Disponível</h4>
@@ -399,6 +423,18 @@
             <div class="input-group"><label for="goal-move-amount">Valor (R$)</label><input id="goal-move-amount" type="number" min="0.01" max="1000000000" step="0.01" required></div>
             <p id="goal-move-msg" class="msg" role="alert"></p>
             <div class="phase15-actions"><button id="goal-move-cancel" class="btn outline" type="button">Cancelar</button><button class="btn primary" type="submit">Confirmar</button></div>
+        </form>
+    </dialog>
+
+
+    <dialog id="delete-series-dialog" class="phase15-dialog phase18-delete-dialog">
+        <form id="delete-series-form">
+            <h3>Excluir lançamento</h3><p id="delete-series-title" class="report-muted"></p>
+            <div class="input-group"><label for="delete-series-mode">O que deseja excluir?</label><select id="delete-series-mode"></select></div>
+            <p id="delete-series-msg" class="msg" role="alert"></p>
+            <ul id="delete-series-list" class="phase18-delete-list"></ul>
+            <p id="delete-series-summary" class="report-muted"></p>
+            <div class="phase15-actions"><button id="delete-series-cancel" class="btn outline" type="button">Cancelar</button><button id="delete-series-confirm" class="btn danger" type="submit" disabled>Confirmar exclusão</button></div>
         </form>
     </dialog>
 

@@ -4,6 +4,7 @@ import { createFamilySync } from './family-sync.js';
 import { setupWallets, fetchWalletMovements, applyWalletMovements } from './wallets.js';
 import { setupHistory, safeReceiptUrl } from './history.js';
 import { setupGoals, fetchGoalDeltas, applyGoalDeltas } from './goals.js';
+import { setupPlanning } from './planning.js';
 /* FASE 14 */
 
 const ui = {
@@ -56,6 +57,14 @@ const historyModule=setupHistory({getGroupId:()=>currentGroupId,getUserId:()=>cu
     void loadTransactions({automate:false});
 }});
 const goalsModule=setupGoals({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
+const planning=setupPlanning({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true}),onOpenMonth:date=>{
+    if(!date)return;
+    ui.filterMonth.value=date.slice(0,7);
+    document.querySelector('.status-filter-btn[data-status="all"]').click();
+    ui.filterWallet.value='all';ui.filterWallet.dispatchEvent(new Event('change'));
+    document.querySelector('.menu-item[data-target="view-dashboard"]').click();
+    void loadTransactions({automate:false});
+}});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -96,6 +105,7 @@ function resetFamilyContext() {
     wallets.reset();
     historyModule.reset();
     goalsModule.reset();
+    planning.reset();
     document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
 }
@@ -738,6 +748,7 @@ async function loadTransactionsInternal(group,user,month,automate) {
     ui.summaryPrevious.textContent = `${previousBalance >= 0 ? '+' : ''} R$ ${previousBalance.toFixed(2).replace('.', ',')}`;
     ui.summaryPrevious.style.color = previousBalance >= 0 ? '#10b981' : '#fca5a5';
     ui.summaryTotal.textContent = `R$ ${finalTotalBalance.toFixed(2).replace('.', ',')}`;
+    await planning.refresh(group,range.before,walletTotals.Caixinhas||0);
 }
 
 function isManagedCardForm(){
@@ -769,6 +780,11 @@ ui.btnAddTrx.addEventListener('click', async () => {
     ui.btnAddTrx.textContent = 'Processando...';
     ui.btnAddTrx.disabled = true;
 
+    if(installments>1&&!planning.isAvailable()){
+        ui.btnAddTrx.textContent='Gravar Lançamento';ui.btnAddTrx.disabled=false;
+        return alert('Instale a migração SQL da Fase 18 antes de cadastrar parcelamentos.');
+    }
+    const seriesId=installments>1?crypto.randomUUID():null;
     const recordsToInsert = [];
     const [yyyy, mm, dd] = baseDate.split('-').map(Number);
     const authorName = getFirstName();
@@ -786,6 +802,7 @@ ui.btnAddTrx.addEventListener('click', async () => {
             amount, title: baseTitle, category_name: catName,
             wallet_name: document.getElementById('trx-wallet').value || 'Conta Principal',
             installment_info: installments > 1 ? `${i + 1}/${installments}` : null,
+            ...(seriesId?{installment_series_id:seriesId}:{}),
             created_by: currentUserId, created_by_name: authorName,
             ...(managedCard ? {card_reference_date:baseDate,card_installment_offset:i,status:'pending',auto_debit:false}: {})
         });
@@ -878,10 +895,6 @@ ui.transactionsList.addEventListener('click', async (e) => {
     }
 
     if (btn.classList.contains('btn-delete') && currentUserRole === 'admin') {
-        if (confirm('⚠️ ATENÇÃO: Tem a certeza absoluta que deseja excluir este lançamento de forma permanente?')) {
-            const { error } = await supabase.from('transactions').delete().eq('id', id).eq('financial_group_id',currentGroupId).select('id').single();
-            if (error) alert('Não foi possível excluir: ' + error.message);
-            await loadTransactions();
-        }
+        planning.openDelete(currentMonthTransactions.find(t=>String(t.id)===id));
     }
 });

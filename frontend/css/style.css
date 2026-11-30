@@ -142,3 +142,21 @@ input:focus, select:focus { border-color: var(--primary); }
 .phase17-overdue{color:var(--danger);font-size:13px;font-weight:600}
 .phase17-history-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
 .phase17-history-row .report-muted{margin:5px 0}
+
+/* Fase 18 */
+.phase18-panel{margin-bottom:18px}
+.phase18-panel h2{font-size:26px;margin:12px 0}
+.phase18-alert-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px;margin:12px 0}
+.phase18-alert-grid>div{border:1px solid var(--border);border-radius:9px;padding:12px;display:grid;gap:7px}
+.phase18-alert-grid span{font-size:12px;color:#64748b}
+.phase18-positive{color:var(--success)}
+.phase18-negative{color:var(--danger)}
+.phase18-panel summary{cursor:pointer;color:var(--primary-hover);font-weight:600}
+.phase18-alert-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding:10px 0}
+.phase18-alert-row .btn{width:auto;padding:8px 12px}
+.phase18-alert-row .report-muted{margin:4px 0}
+.phase18-delete-dialog{width:min(92vw,570px)}
+.phase18-delete-list{list-style:none;max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px;margin:10px 0}
+.phase18-delete-row{padding:8px 4px;border-bottom:1px solid var(--border)}
+.phase18-delete-row label{display:flex;align-items:center;gap:8px;font-size:13px;overflow-wrap:anywhere}
+.phase18-delete-row input[type=checkbox]{width:auto;flex-shrink:0}
