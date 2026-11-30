@@ -6,6 +6,7 @@ import { setupHistory, safeReceiptUrl } from './history.js';
 import { setupGoals, fetchGoalDeltas, applyGoalDeltas } from './goals.js';
 import { setupPlanning } from './planning.js';
 import { setupAdmin } from './admin.js';
+import { setupNotifications } from './notifications.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
 
@@ -68,6 +69,7 @@ const planning=setupPlanning({getGroupId:()=>currentGroupId,getUserId:()=>curren
     void loadTransactions({automate:false});
 }});
 const adminModule=setupAdmin({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole});
+const notifications=setupNotifications({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -109,7 +111,7 @@ function resetFamilyContext() {
     historyModule.reset();
     goalsModule.reset();
     planning.reset();
-    adminModule.reset();adminModule.applyRole();
+    adminModule.reset();adminModule.applyRole();notifications.reset();
     if(document.querySelector('.menu-item[data-target="view-admin"]').classList.contains('active'))document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
@@ -137,6 +139,8 @@ menuItems.forEach(item => {
         if (currentGroupId && target === 'view-history') void historyModule.refreshIfVisible();
         if (currentGroupId && target === 'view-goals') void goalsModule.refresh();
         if (currentGroupId && target === 'view-admin' && currentUserRole==='admin') void adminModule.refresh();
+        if (currentGroupId && target === 'view-notifications') void notifications.refresh();
+        if (currentGroupId && target === 'view-settings') void notifications.loadSettings();
         if (currentGroupId && target === 'view-dashboard') familySync.schedule();
     });
 });
@@ -326,7 +330,10 @@ async function initDashboard(user) {
     if (!stillCurrent() || currentGroupId !== data.financial_group_id) return;
     ui.btnAddTrx.disabled = false;
     document.getElementById('btn-export-month-csv').disabled = false;
-    familySync.start(currentGroupId, wallets.isAvailable(), goalsModule.isAvailable(),wallets.cardsAvailable());
+    await notifications.loadSettings();
+    await notifications.refresh();
+    if (!stillCurrent()) return;
+    familySync.start(currentGroupId, wallets.isAvailable(), goalsModule.isAvailable(),wallets.cardsAvailable(),notifications.isAvailable());
 }
 
 async function loadBudgets() {
@@ -612,6 +619,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
             await historyModule.refreshIfVisible();
             await goalsModule.refreshIfVisible();
             await adminModule.refreshIfVisible();
+            await notifications.refresh();
         }
     });
     dashboardQueue = job;

@@ -57,6 +57,7 @@
                 <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
                 <button class="menu-item" data-target="view-goals">🎯 Caixinhas e Metas</button>
                 <button id="menu-admin" class="menu-item" data-target="view-admin" hidden>🛡️ Auditoria e Backup</button>
+                <button class="menu-item" data-target="view-notifications">🔔 Notificações <span id="notify-count" class="phase20-count" hidden>0</span></button>
                 <button class="menu-item" data-target="view-settings">⚙️ Configurações</button>
             </nav>
             <div class="sidebar-footer">
@@ -315,8 +316,45 @@
                 </div>
             </section>
 
+
+            <section id="view-notifications" class="app-view animate-fade-in" style="display:none">
+                <div class="header-actions"><h1>Notificações</h1><button id="notify-all-read" class="btn outline" type="button" style="width:auto">Marcar todas como lidas</button></div>
+                <div class="card"><p id="notify-status" class="report-muted" role="status"></p><ul id="notify-list" class="expense-list"></ul>
+                <div class="phase16-pager"><button type="button" id="notify-prev" class="btn outline" disabled>Anterior</button><span id="notify-page">Página 1</span><button type="button" id="notify-next" class="btn outline" disabled>Próxima</button></div></div>
+            </section>
+
             <section id="view-settings" class="app-view animate-fade-in" style="display: none;">
                 <h1>Configurações do Perfil</h1>
+
+                <div class="card form-card" style="margin-bottom:24px">
+                    <h3>Preferências de notificações</h3>
+                    <p class="report-muted">Escolha seus avisos. Telegram e e-mail recebem o tipo de aviso, sem valores ou descrição da despesa. Consulte detalhes na central autenticada. WhatsApp é apenas cadastro, sem envio automático.</p>
+                    <p id="notify-msg" role="status" class="msg"></p>
+                    <form id="notify-form" hidden>
+                        <p class="report-muted">E-mail do login: <strong id="notify-email"></strong></p>
+                        <div class="form-grid"><div class="input-group"><label for="notify-whatsapp">WhatsApp pessoal (opcional)</label><input id="notify-whatsapp" type="tel" autocomplete="tel" placeholder="+55 (14) 99999-9999" maxlength="25"></div><div class="input-group"><label for="notify-hour">Horário dos lembretes (0–23, Brasília)</label><input id="notify-hour" type="number" min="0" max="23" required></div></div>
+                        <div class="phase20-options">
+                          <label><input type="checkbox" id="notify-payment"> Despesa paga</label>
+<label><input type="checkbox" id="notify-income"> Receita recebida</label>
+<label><input type="checkbox" id="notify-due5"> 5 dias antes do vencimento</label>
+<label><input type="checkbox" id="notify-due3"> 3 dias antes</label>
+<label><input type="checkbox" id="notify-due0"> No dia do vencimento</label>
+<label><input type="checkbox" id="notify-overdue"> No primeiro dia de atraso</label>
+<label><input type="checkbox" id="notify-invoices"> Avisos de faturas</label>
+<label><input type="checkbox" id="notify-email_enabled"> Receber por e-mail</label>
+<label><input type="checkbox" id="notify-telegram_enabled"> Receber pelo Telegram</label>
+                        </div>
+                        <button type="submit" class="btn primary">Salvar preferências</button>
+                    </form>
+                    <p id="notify-channel-status" class="report-muted"></p>
+                    <div class="phase20-actions">
+                        <button type="button" id="notify-telegram-connect" class="btn outline" disabled>Vincular Telegram</button>
+                        <button type="button" id="notify-telegram-unlink" class="btn outline" disabled>Desvincular Telegram</button>
+                        <button type="button" id="notify-reload" class="btn outline">Atualizar preferências</button>
+                        <button type="button" id="notify-test" class="btn outline">Enviar teste</button>
+                    </div>
+                    <a id="notify-link" target="_blank" rel="noopener noreferrer" hidden>Abrir Telegram e vincular</a>
+                </div>
                 <div class="card form-card" style="margin-bottom: 24px;">
                     <h3 style="color: var(--success);">Receitas Fixas (Automação Individual)</h3>
                     <p style="font-size: 13px; color: var(--muted); margin-bottom: 15px;">Cada membro da família pode configurar o próprio salário e vale-alimentação para somar ao orçamento compartilhado.</p>
