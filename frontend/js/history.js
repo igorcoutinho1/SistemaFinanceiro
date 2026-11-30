@@ -19,7 +19,7 @@ export function parseSearchAmount(value){
 const node=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt??'';if(cls)e.className=cls;return e;};
 const button=(txt,fn)=>{const b=node('button',txt,'btn outline');b.type='button';b.addEventListener('click',fn);return b;};
 const autoIncome=t=>t.type==='income'&&(/^(Salário Automático - |VA Automático - )/.test(t.title||'')||['Salário Mensal Automático','VA Automático'].includes(t.title));
-export function setupHistory({getGroupId,getUserId,getRole,onChange,onOpenMonth}){
+export function setupHistory({getGroupId,getUserId,getRole,getCardLabel,onChange,onOpenMonth}){
     let generation=0,context=0,page=0,hasMore=false,criteria=null,active=null,writing=false;
     const edit=$('edit-dialog'),receipt=$('history-receipt-dialog');
     const current=()=>({group:getGroupId(),user:getUserId(),context});
@@ -50,7 +50,7 @@ export function setupHistory({getGroupId,getUserId,getRole,onChange,onOpenMonth}
             const rows=data.slice(0,50),list=$('history-results');list.replaceChildren();
             for(const t of rows){
                 const li=node('li','','phase16-result'),details=node('div','');
-                details.append(node('strong',t.title),node('p',String(t.due_date||'').split('-').reverse().join('/')+' · '+(t.type==='income'?'Receita':'Despesa')+' · '+brl(t.amount)+' · '+(t.status==='paid'?'Pago':'Pendente')),node('p',[t.category_name,t.wallet_name,t.created_by_name].filter(Boolean).join(' · ')));
+                details.append(node('strong',t.title),node('p',String(t.due_date||'').split('-').reverse().join('/')+' · '+(t.type==='income'?'Receita':'Despesa')+' · '+brl(t.amount)+' · '+(t.status==='paid'?'Pago':'Pendente')),node('p',[t.category_name,t.wallet_name,t.card_id?getCardLabel(t.card_id):null,t.created_by_name].filter(Boolean).join(' · ')));
                 const actions=node('div','','phase16-actions');
                 actions.append(button('Ver mês',()=>{if(valid(c))onOpenMonth(t.due_date);}));
                 if(canEdit(t))actions.append(button('Editar',()=>{if(valid(c))openEdit(t);}));

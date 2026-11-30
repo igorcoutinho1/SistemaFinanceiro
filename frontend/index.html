@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestão Financeira PRO</title>
     <link rel="stylesheet" href="css/style.css">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0f766e">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
 </head>
 <body>
     <div id="auth-container" class="auth-wrapper">
@@ -49,6 +53,7 @@
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
                 <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
                 <button class="menu-item" data-target="view-goals">🎯 Caixinhas e Metas</button>
+                <button id="menu-admin" class="menu-item" data-target="view-admin" hidden>🛡️ Auditoria e Backup</button>
                 <button class="menu-item" data-target="view-settings">⚙️ Configurações</button>
             </nav>
             <div class="sidebar-footer">
@@ -147,6 +152,7 @@
                             <datalist id="category-list"><option value="Alimentação"><option value="Moradia"><option value="Transporte"><option value="Lazer"><option value="Saúde"><option value="Educação"></datalist>
                         </div>
                         <div class="input-group"><label>Carteira / Conta</label><select id="trx-wallet"><option value="Conta Principal">Conta Principal</option><option value="Vale Alimentação">Vale Alimentação</option><option value="Cartão de Crédito">Cartão de Crédito</option></select></div>
+                        <div id="trx-card-field" class="input-group" hidden><label for="trx-card">Qual cartão foi utilizado?</label><select id="trx-card"><option value="">Selecione o cartão</option></select></div>
                     </div>
                     <div class="form-grid" style="margin-top: 15px; padding-top: 15px; border-top: 1px dashed var(--border);">
                         <div class="input-group" id="group-autodebit">
@@ -220,14 +226,18 @@
                 <p id="wallet-message" class="msg" role="status"></p>
                 <div id="wallet-content" hidden>
                     <div class="card" style="margin-bottom:24px">
-                        <h3>Configuração do cartão familiar</h3>
-                        <p id="card-config-note" class="report-muted"></p>
+                        <h3>Meus cartões</h3>
+                        <p id="card-config-note" class="report-muted"></p><p id="card-migration-msg" class="report-muted" hidden>Execute o SQL da Fase 19 para cadastrar cartões e pagar faturas.</p>
+                        <div id="card-list" class="phase19-cards"></div>
                         <form id="card-config">
+                            <div class="input-group"><label for="card-select">Cadastro</label><select id="card-select"><option value="">Cadastrar novo cartão</option></select></div>
+                            <div class="form-grid"><div class="input-group"><label for="card-bank">Nome do banco</label><input id="card-bank" maxlength="80" placeholder="Ex.: Nubank" required></div><div class="input-group"><label for="card-name">Nome do cartão</label><input id="card-name" maxlength="80" placeholder="Ex.: Cartão principal" required></div></div>
                             <div class="form-grid">
                                 <div class="input-group"><label for="card-close">Dia do fechamento</label><input id="card-close" type="number" min="1" max="31" required></div>
                                 <div class="input-group"><label for="card-due">Dia do vencimento</label><input id="card-due" type="number" min="1" max="31" required></div>
                             </div>
-                            <button id="card-save" class="btn primary" type="submit">Salvar ciclo</button>
+                            <label class="phase19-checkbox"><input type="checkbox" id="card-active" checked> Cartão ativo para novas compras</label>
+                            <button id="card-save" class="btn primary" type="submit">Salvar cartão</button>
                         </form>
                         <p class="report-muted">Compras no dia do fechamento entram no ciclo atual. Dias inexistentes são ajustados ao último dia do mês.</p>
                     </div>
@@ -282,6 +292,22 @@
                     <div class="card" style="margin-top:24px"><h3>Histórico das caixinhas</h3><ul id="goal-history" class="expense-list"></ul>
                         <div class="phase16-pager"><button id="goal-prev" class="btn outline" type="button" disabled>Anterior</button><span id="goal-page">Página 1</span><button id="goal-next" class="btn outline" type="button" disabled>Próxima</button></div>
                     </div>
+                </div>
+            </section>
+
+
+            <section id="view-admin" class="app-view animate-fade-in" style="display:none">
+                <h1>Auditoria e Backup</h1>
+                <div class="card" style="margin-bottom:20px">
+                    <h3>Backup financeiro familiar</h3>
+                    <p class="report-muted">Exporta em JSON as tabelas do grupo, incluindo lançamentos, cartões, carteiras, caixinhas, metas e auditoria. Inclui referências de comprovantes, não os arquivos. Não inclui senhas, tokens, códigos de convite ou configurações pessoais de autenticação. Não restaura automaticamente.</p>
+                    <button id="backup-download" class="btn primary" type="button">Exportar backup JSON</button><p id="backup-message" class="msg" role="status"></p>
+                </div>
+                <div class="card">
+                    <h3>Histórico de auditoria</h3>
+                    <div class="input-group"><label for="audit-filter">Módulo</label><select id="audit-filter"><option value="all">Todos</option><option value="transactions">Lançamentos</option><option value="credit_cards">Cartões</option><option value="wallet_movements">Carteiras</option><option value="savings_goals">Caixinhas</option><option value="savings_movements">Movimentos de caixinhas</option><option value="category_budgets">Metas por categoria</option><option value="memberships">Integrantes</option><option value="family_invites">Convites</option></select></div>
+                    <p id="audit-message" class="report-muted" role="status"></p><ul id="audit-list" class="expense-list"></ul>
+                    <div class="phase16-pager"><button id="audit-prev" type="button" class="btn outline" disabled>Anterior</button><span id="audit-page">Página 1</span><button id="audit-next" type="button" class="btn outline" disabled>Próxima</button></div>
                 </div>
             </section>
 
@@ -439,5 +465,6 @@
     </dialog>
 
     <script type="module" src="js/app.js"></script>
+    <script type="module" src="js/pwa.js"></script>
 </body>
 </html>

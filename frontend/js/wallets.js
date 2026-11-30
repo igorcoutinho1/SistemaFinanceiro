@@ -31,7 +31,7 @@ export function applyWalletMovements(totals,rows) {
     return totals;
 }
 export function setupWallets({getGroupId,getRole,onChange}) {
-    let version=0,enabled=false,config=null,dirty=false,payment=null,transferId=null,writing=false;
+    let version=0,enabled=false,config=null,dirty=false,payment=null,transferId=null,writing=false,cards=[],cardsReady=false,cardEpoch=0,cardRequest=0,newId=null;
     const status=$('wallet-message'), pane=$('wallet-content');
     const payDialog=$('invoice-dialog'),transferDialog=$('transfer-dialog');
     const say=(s,bad=false)=>{status.textContent=s;status.style.color=bad?'var(--danger)':'var(--success)';};
@@ -41,7 +41,8 @@ export function setupWallets({getGroupId,getRole,onChange}) {
         $('wallet-install-msg').hidden=enabled;
     };
     function reset(){
-        version++;config=null;dirty=false;payment=null;transferId=null;
+        version++;cardEpoch++;cardRequest++;cards=[];cardsReady=false;config=null;dirty=false;payment=null;transferId=null;newId=null;
+        $('card-config').reset();$('card-list').replaceChildren();$('card-select').replaceChildren();$('trx-card').replaceChildren();$('card-migration-msg').hidden=true;
         setAvailable(false);status.textContent='';
         for(const id of ['invoice-list','movement-list']) $(id).replaceChildren();
         $('card-close').value='';$('card-due').value='';$('invoice-receipt').value='';
@@ -50,31 +51,69 @@ export function setupWallets({getGroupId,getRole,onChange}) {
     }
     function node(tag,txt,cls){const n=document.createElement(tag);n.textContent=txt;if(cls)n.className=cls;return n;}
     function button(label,fn){const b=node('button',label,'btn outline');b.type='button';b.addEventListener('click',fn);return b;}
+    const cardLabel=id=>{const c=cards.find(x=>x.id===id);return c?c.bank_name+' · '+c.card_name:'Cartão original';};
+    function fillCardForm(){
+        config=cards.find(c=>c.id===$('card-select').value)||null;
+        newId=config?null:crypto.randomUUID();
+        $('card-bank').value=config?.bank_name||'';$('card-name').value=config?.card_name||'';
+        $('card-close').value=config?.closing_day??'';$('card-due').value=config?.due_day??'';$('card-active').checked=config?.active??true;
+        dirty=false;
+    }
+    function renderCards(){
+        const admin=getRole()==='admin',list=$('card-list');list.replaceChildren();
+        for(const c of cards){
+            const article=node('article','','phase19-card');
+            article.append(node('h4',c.bank_name+' · '+c.card_name),node('p','Fechamento: '+(c.closing_day??'—')+' · Vencimento: '+(c.due_day??'—')),node('small',c.active?'Ativo':'Inativo'));
+            if(admin)article.append(button('Editar',()=>{$('card-select').value=c.id;fillCardForm();$('card-bank').focus();}));
+            list.append(article);
+        }
+        if(!cards.length)list.append(node('p','Nenhum cartão cadastrado.'));
+        const selected=$('card-select').value,chosen=$('trx-card').value;
+        const opts=$('card-select');opts.replaceChildren(new Option('Cadastrar novo cartão',''));
+        for(const c of cards)opts.add(new Option(cardLabel(c.id),c.id));
+        opts.value=cards.some(c=>c.id===selected)?selected:'';
+        $('trx-card').replaceChildren(new Option('Selecione o cartão',''));
+        for(const c of cards.filter(c=>c.active&&c.closing_day!=null&&c.due_day!=null))$('trx-card').add(new Option(cardLabel(c.id),c.id));
+        if([...$('trx-card').options].some(o=>o.value===chosen))$('trx-card').value=chosen;
+        $('card-config').hidden=!admin;
+        if(!dirty)fillCardForm();
+    }
+    async function refreshCards(group){
+        const epoch=cardEpoch,request=++cardRequest;
+        const {data,error}=await supabase.from('credit_cards').select('*').eq('financial_group_id',group).order('bank_name').order('id');
+        if(epoch!==cardEpoch||request!==cardRequest||group!==getGroupId())return;
+        if(error){
+            if(!missing(error))throw error;
+            cardsReady=false;cards=[];$('card-migration-msg').hidden=false;$('card-config').hidden=true;$('trx-card').replaceChildren(new Option('Instale a Fase 19',''));$('card-list').replaceChildren();return;
+        }
+        cardsReady=true;cards=data||[];$('card-migration-msg').hidden=true;renderCards();
+    }
     function renderInvoices(rows,moves,group){
         const list=$('invoice-list');list.replaceChildren();
         const managed=rows.filter(t=>t.type==='expense'&&t.wallet_name==='Cartão de Crédito'&&t.card_reference_date);
         const legacy=rows.filter(t=>t.type==='expense'&&t.wallet_name==='Cartão de Crédito'&&!t.card_reference_date&&t.status==='pending');
         $('legacy-card-msg').textContent=legacy.length ? legacy.length+' compra(s) antiga(s) pendente(s) permanecem no Dashboard; não foram migradas automaticamente.' : '';
         const bills=new Map();
-        for(const t of managed){if(!bills.has(t.due_date))bills.set(t.due_date,[]);bills.get(t.due_date).push(t);}
-        for(const [due,items] of bills){
+        for(const t of managed){const key=String(t.card_id||'legacy')+'|'+t.due_date;if(!bills.has(key))bills.set(key,[]);bills.get(key).push(t);}
+        for(const [,items] of bills){
+            const due=items[0].due_date,cardId=items[0].card_id,label=cardLabel(cardId);
             const pending=items.filter(t=>t.status==='pending');
             const total=items.reduce((s,t)=>s+Math.round(Number(t.amount)*100),0)/100;
             const amount=pending.reduce((s,t)=>s+Math.round(Number(t.amount)*100),0)/100;
             const box=node('article','','phase15-invoice');
-            box.append(node('h4','Fatura '+dateBR(due)),node('p',brl(total)+' · '+(pending.length?'Pendente':'Liquidada')));
+            box.append(node('h4',label+' · Fatura '+dateBR(due)),node('p',brl(total)+' · '+(pending.length?'Pendente':'Liquidada')));
             const lines=node('ul','');
             for(const t of items)lines.append(node('li',String(t.title)+' · '+brl(t.amount)+' · '+(t.status==='paid'?'Pago':'Pendente')));
             box.append(lines);
-            if(pending.length)box.append(button('Anexar comprovante e pagar '+brl(amount),()=>{
+            if(pending.length&&cardsReady&&cardId)box.append(button('Anexar comprovante e pagar '+brl(amount),()=>{
                 if(writing||getGroupId()!==group)return;
-                payment={group,due,ids:pending.map(t=>String(t.id)),amount};
-                $('invoice-detail').textContent='Vencimento '+dateBR(due)+' · '+pending.length+' lançamento(s) · '+brl(amount)+' pela Conta Principal';
+                payment={group,due,cardId,ids:pending.map(t=>String(t.id)),amount};
+                $('invoice-detail').textContent=label+' · Vencimento '+dateBR(due)+' · '+pending.length+' lançamento(s) · '+brl(amount)+' pela Conta Principal';
                 $('invoice-receipt').value='';$('invoice-pay-msg').textContent='';
                 payDialog.showModal();
             }));
             else {
-                const paid=moves.find(w=>w.kind==='invoice_payment'&&w.invoice_due===due);
+                const paid=moves.find(w=>w.kind==='invoice_payment'&&w.invoice_due===due&&w.card_id===cardId);
                 if(paid)box.append(node('small','Baixa registrada em '+new Date(paid.created_at).toLocaleString('pt-BR')));
             }
             list.append(box);
@@ -86,7 +125,7 @@ export function setupWallets({getGroupId,getRole,onChange}) {
         const reversed=new Set(rows.filter(w=>w.reversal_of).map(w=>w.reversal_of));
         for(const w of rows.slice().reverse()){
             const li=node('li','','phase15-movement');
-            const kind=w.kind==='invoice_payment'?'Pagamento de fatura':w.kind==='reversal'?'Estorno':'Transferência';
+            const kind=w.kind==='invoice_payment'?'Pagamento de fatura · '+cardLabel(w.card_id):w.kind==='reversal'?'Estorno':'Transferência';
             const desc=node('div','');
             desc.append(node('strong',kind+' · '+brl(w.amount)),node('p',dateBR(w.movement_date)+' · '+w.source_wallet+' → '+w.destination_wallet));
             li.append(desc);
@@ -110,14 +149,9 @@ export function setupWallets({getGroupId,getRole,onChange}) {
             if(v!==version||group!==getGroupId())return;
             setAvailable(moves!==null);
             if(moves===null)return;
-            const [cfg,rows]=await Promise.all([supabase.from('card_settings').select('closing_day,due_day').eq('financial_group_id',group).maybeSingle(),fetchTransactions(group,range)]);
-            if(cfg.error)throw cfg.error;
+                        const [rows]=await Promise.all([fetchTransactions(group,range),refreshCards(group)]);
             if(v!==version||group!==getGroupId())return;
-            config=cfg.data;
-            if(!dirty){$('card-close').value=config?.closing_day??'';$('card-due').value=config?.due_day??'';}
-            $('card-save').hidden=getRole()!=='admin';
-            $('card-close').disabled=$('card-due').disabled=getRole()!=='admin';
-            $('card-config-note').textContent=config?'Novas compras seguem o ciclo configurado. Compras existentes mantêm o vencimento.':'Cartão sem configuração. O administrador deve definir os dias.';
+            $('card-config-note').textContent='Cada cartão tem um ciclo próprio. Alterações valem para novas compras; vencimentos anteriores são preservados.';
             renderInvoices(rows,moves,group);renderMoves(moves,group);
         }catch(e){if(v===version&&group===getGroupId())say(message(e),true);}
     }
@@ -131,11 +165,14 @@ export function setupWallets({getGroupId,getRole,onChange}) {
     }
     $('wallet-month').value=today().slice(0,7);
     $('wallet-month').addEventListener('change',()=>void refresh());
+    $('card-select').addEventListener('change',fillCardForm);
     $('card-config').addEventListener('input',()=>{dirty=true;});
     $('card-config').addEventListener('submit',e=>{e.preventDefault();void write(async()=>{
-        const group=getGroupId();if(!group||getRole()!=='admin')return;
-        if(!confirm('Alterar ciclo para novas compras? As existentes não serão modificadas.'))return;
-        await rpc('phase15_save_card',{p_group:group,p_close:Number($('card-close').value),p_due:Number($('card-due').value)});
+        const group=getGroupId();if(!group||!cardsReady||getRole()!=='admin')return;
+        if(!confirm('Salvar cartão? As compras existentes mantêm seus vencimentos.'))return;
+        const id=config?.id||newId||crypto.randomUUID();
+        await rpc('phase19_save_card',{p_group:group,p_id:id,p_revision:config?.revision??null,p_bank:$('card-bank').value,p_name:$('card-name').value,p_close:Number($('card-close').value),p_due:Number($('card-due').value),p_active:$('card-active').checked});
+        dirty=false;
         if(group!==getGroupId())return;
         dirty=false;say('Configuração salva.');await onChange();await refresh();
     },e.currentTarget);});
@@ -163,10 +200,10 @@ export function setupWallets({getGroupId,getRole,onChange}) {
         const up=await supabase.storage.from('receipts').upload(path,file,{contentType:file.type,upsert:false});
         if(up.error)throw up.error;
         if(p.group!==getGroupId())throw Error('Grupo alterado durante upload.');
-        await rpc('phase15_pay_invoice',{p_group:p.group,p_due:p.due,p_expected_ids:p.ids,p_amount:p.amount,p_receipt_path:path});
+        await rpc('phase19_pay_invoice',{p_group:p.group,p_card:p.cardId,p_due:p.due,p_expected_ids:p.ids,p_amount:p.amount,p_receipt_path:path});
         if(p.group!==getGroupId())return;
         payDialog.close();payment=null;say('Fatura liquidada.');await onChange();await refresh();
     },e.currentTarget,$('invoice-pay-msg'));});
     for(const dialog of [payDialog,transferDialog])dialog.addEventListener('cancel',e=>{if(writing)e.preventDefault();});
-    return {reset,setAvailable,isAvailable:()=>enabled,refresh,refreshIfVisible:()=> $('view-wallets').style.display!=='none' ? refresh():Promise.resolve()};
+    return {reset,setAvailable,isAvailable:()=>enabled,cardsAvailable:()=>cardsReady,cardLabel,refreshCards,refresh,refreshIfVisible:()=> $('view-wallets').style.display!=='none' ? refresh():Promise.resolve()};
 }

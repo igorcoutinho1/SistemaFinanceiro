@@ -5,6 +5,7 @@ import { setupWallets, fetchWalletMovements, applyWalletMovements } from './wall
 import { setupHistory, safeReceiptUrl } from './history.js';
 import { setupGoals, fetchGoalDeltas, applyGoalDeltas } from './goals.js';
 import { setupPlanning } from './planning.js';
+import { setupAdmin } from './admin.js';
 /* FASE 14 */
 
 const ui = {
@@ -48,7 +49,7 @@ let authGeneration = 0;
 let authInitializing = false;
 const reports = setupReports({ getGroupId: () => currentGroupId, getMonth: () => ui.filterMonth.value });
 const wallets = setupWallets({getGroupId:()=>currentGroupId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
-const historyModule=setupHistory({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true}),onOpenMonth:date=>{
+const historyModule=setupHistory({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,getCardLabel:id=>wallets.cardLabel(id),onChange:()=>loadTransactions({automate:false,strict:true}),onOpenMonth:date=>{
     if(!date)return;
     ui.filterMonth.value=date.slice(0,7);
     document.querySelector('.status-filter-btn[data-status="all"]').click();
@@ -65,6 +66,7 @@ const planning=setupPlanning({getGroupId:()=>currentGroupId,getUserId:()=>curren
     document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     void loadTransactions({automate:false});
 }});
+const adminModule=setupAdmin({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -106,6 +108,8 @@ function resetFamilyContext() {
     historyModule.reset();
     goalsModule.reset();
     planning.reset();
+    adminModule.reset();adminModule.applyRole();
+    if(document.querySelector('.menu-item[data-target="view-admin"]').classList.contains('active'))document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
 }
@@ -131,6 +135,7 @@ menuItems.forEach(item => {
         if (currentGroupId && target === 'view-wallets') void wallets.refresh();
         if (currentGroupId && target === 'view-history') void historyModule.refreshIfVisible();
         if (currentGroupId && target === 'view-goals') void goalsModule.refresh();
+        if (currentGroupId && target === 'view-admin' && currentUserRole==='admin') void adminModule.refresh();
         if (currentGroupId && target === 'view-dashboard') familySync.schedule();
     });
 });
@@ -281,6 +286,7 @@ ui.btnSaveSettings.addEventListener('click', async () => {
 
 function applyRoleUI() {
     const isAdmin = currentUserRole === 'admin';
+    adminModule.applyRole();
     ui.userRoleBadge.textContent = isAdmin ? '👑 Administrador' : '👤 Membro';
     ui.userRoleBadge.className = isAdmin ? 'badge badge-paid' : 'badge badge-auto';
     ui.adminBudgetsPanel.style.display = isAdmin ? 'block' : 'none';
@@ -319,7 +325,7 @@ async function initDashboard(user) {
     if (!stillCurrent() || currentGroupId !== data.financial_group_id) return;
     ui.btnAddTrx.disabled = false;
     document.getElementById('btn-export-month-csv').disabled = false;
-    familySync.start(currentGroupId, wallets.isAvailable(), goalsModule.isAvailable());
+    familySync.start(currentGroupId, wallets.isAvailable(), goalsModule.isAvailable(),wallets.cardsAvailable());
 }
 
 async function loadBudgets() {
@@ -592,7 +598,7 @@ function renderTransactionsList() {
         return `<li class="expense-item ${typeClass} ${statusClass} animate-fade-in">
             <div class="item-info">
                 <div class="item-header"><strong>${escapeHtml(t.title)} ${installText}</strong> ${statusBadge} ${autoDebitBadge} ${receiptHtml}</div>
-                <div class="item-meta"><span>📅 ${dateStr}</span><span>📂 ${escapeHtml(t.category_name)}</span><span>💼 ${escapeHtml(t.wallet_name)}</span>${authorTag}</div>
+                <div class="item-meta"><span>📅 ${dateStr}</span><span>📂 ${escapeHtml(t.category_name)}</span><span>💼 ${escapeHtml(t.wallet_name)}</span>${t.card_id?`<span>💳 ${escapeHtml(wallets.cardLabel(t.card_id))}</span>`:''}${authorTag}</div>
             </div>
             <div class="item-value"><div class="${colorClass}">${sign} R$ ${Number(t.amount).toFixed(2)}</div></div>
             <div class="actions-cell">
@@ -616,6 +622,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
             await wallets.refreshIfVisible();
             await historyModule.refreshIfVisible();
             await goalsModule.refreshIfVisible();
+            await adminModule.refreshIfVisible();
         }
     });
     dashboardQueue = job;
@@ -691,6 +698,8 @@ async function loadTransactionsInternal(group,user,month,automate) {
     if (!stillCurrent()) return;
     const pastData = await fetchTransactions(group, { before: startDate, status:'paid', columns:'id,due_date,amount,type,wallet_name' });
     if (!stillCurrent()) return;
+    await wallets.refreshCards(group);
+    if (!stillCurrent()) return;
     currentMonthTransactions = data;
     let previousBalance = 0;
     const walletTotals = { 'Conta Principal': 0, 'Vale Alimentação': 0, 'Cartão de Crédito': 0, 'Reserva': 0 };
@@ -760,6 +769,8 @@ function updateCardForm(){
     if(managed){status.value='pending';auto.checked=false;}
     document.getElementById('trx-date-label').textContent=managed?'Data da compra':'Data / Vencimento';
     document.getElementById('card-purchase-note').hidden=!managed;
+    document.getElementById('trx-card-field').hidden=!managed;
+    document.getElementById('trx-card').required=managed;
 }
 for(const id of ['trx-type','trx-wallet'])document.getElementById(id).addEventListener('change',updateCardForm);
 updateCardForm();
@@ -774,7 +785,8 @@ ui.btnAddTrx.addEventListener('click', async () => {
     const selectedStatus = document.getElementById('trx-status').value;
     const isAutoDebit = document.getElementById('trx-autodebit').checked;
     const managedCard=isManagedCardForm();
-    if(managedCard&&!wallets.isAvailable())return alert('Instale a migração SQL da Fase 15 antes de cadastrar compras no cartão.');
+    const cardId=document.getElementById('trx-card').value;
+    if(managedCard&&(!wallets.cardsAvailable()||!cardId))return alert('Selecione um cartão ativo em Carteiras e Faturas. Instale a Fase 19 se necessário.');
 
     if (!baseTitle.trim() || !Number.isFinite(amount) || amount<=0 || amount>1000000000 || !baseDate || installments<1 || installments>360) return alert('Preencha data, valor positivo, descrição e parcelas válidas.');
     ui.btnAddTrx.textContent = 'Processando...';
@@ -804,7 +816,7 @@ ui.btnAddTrx.addEventListener('click', async () => {
             installment_info: installments > 1 ? `${i + 1}/${installments}` : null,
             ...(seriesId?{installment_series_id:seriesId}:{}),
             created_by: currentUserId, created_by_name: authorName,
-            ...(managedCard ? {card_reference_date:baseDate,card_installment_offset:i,status:'pending',auto_debit:false}: {})
+            ...(managedCard ? {card_id:cardId,card_reference_date:baseDate,card_installment_offset:i,status:'pending',auto_debit:false}: {})
         });
     }
 

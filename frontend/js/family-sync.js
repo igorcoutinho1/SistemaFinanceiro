@@ -37,7 +37,7 @@ export function createFamilySync({ onRefresh, onStatus }) {
         clearTimeout(debounce);
         debounce = setTimeout(() => void run(), 350);
     }
-    function start(groupId,phase15=false,phase17=false) {
+    function start(groupId,phase15=false,phase17=false,phase19=false) {
         if (!groupId || activeGroup === groupId) return;
         stop();
         activeGroup = groupId;
@@ -45,7 +45,7 @@ export function createFamilySync({ onRefresh, onStatus }) {
         status('Conectando sincronização…');
         const filter = `financial_group_id=eq.${groupId}`;
         channel = supabase.channel(`family-${groupId}-${g}`);
-        for (const table of ['transactions','category_budgets',...(phase15?['wallet_movements','card_settings']:[]),...(phase17?['savings_goals','savings_movements']:[])]) {
+        for (const table of ['transactions','category_budgets',...(phase15?['wallet_movements','card_settings']:[]),...(phase17?['savings_goals','savings_movements']:[]),...(phase19?['credit_cards']:[])]) {
             for (const event of ['INSERT','UPDATE']) {
                 channel.on('postgres_changes', { event, schema:'public', table, filter }, () => { if (g === generation) schedule(); });
             }
