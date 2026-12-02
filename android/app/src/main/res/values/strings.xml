@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Financeiro PRO</string>
+    <string name="site_url" translatable="false">https://financesfamily.vercel.app/</string>
+    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://financesfamily.vercel.app\"}}]</string>
+</resources>

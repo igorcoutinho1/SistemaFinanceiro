@@ -1,0 +1,27 @@
+# Financeiro PRO Android — Beta 1.0.0
+
+Aplicativo Android TWA para https://financesfamily.vercel.app/, endereço registrado como homepage do repositório. Confirme no dispositivo que este é o domínio de produção correto. Não cria outro backend nem copia dados. Autenticação, RLS, comprovantes, relatórios e notificações continuam no serviço web.
+
+## Instalar imediatamente (PWA)
+
+Abra o site no Chrome para Android e use o menu > Instalar app ou Adicionar à tela inicial, conforme disponível. Não precisa de APK nem novas migrações.
+
+## APK beta
+
+Branch feature/android-v1, Android 8.0+ (API 26), compile SDK 36, target 35, JDK 17, Gradle 8.13, Android Browser Helper 2.8.0. O workflow Android Beta - APK compila e roda lint, verifica a assinatura e disponibiliza ZIP com APK e checksum em Artifacts. Abra Actions > Android Beta - APK > execução concluída > Artifacts > Financeiro-PRO-Android-Beta. Extraia o APK, confira o checksum e instale no próprio dispositivo de teste; não distribua como produção. Android poderá solicitar permissão temporária para instalar apps dessa fonte. Desative-a após instalar.
+
+APK debug utiliza assinatura de teste gerada no runner, que pode mudar entre builds; pode ser necessário desinstalar a beta antes de instalar outra compilação. O pacote beta é br.com.financeiropro.app.beta, separado do futuro pacote de produção br.com.financeiropro.app. Não publique a assinatura debug no domínio de produção.
+
+## Compilação local
+
+Abra android/ no Android Studio compatível com AGP 8.11, selecione JDK 17 e SDK 36, sincronize Gradle 8.13 ou execute gradle -p android :app:assembleDebug :app:lintDebug com essa versão instalada. Não há wrapper binário versionado; CI instala a versão explicitamente.
+
+## Próxima etapa: APK definitivo
+
+Gere chave de assinatura de produção dedicada no Android Studio, guarde keystore e senha fora do Git e faça backup seguro. Gere APK release ou AAB assinado. Extraia impressão SHA-256 do certificado público (não chave privada). Somente então publique frontend/.well-known/assetlinks.json associando domínio ao pacote definitivo e à impressão real. Valide via HTTPS sem redirecionamento e teste TWA em tela cheia. Até essa verificação, a barra do navegador pode aparecer (Custom Tab), por segurança. Não desabilite verificação de origem. Publicação na Play Store é etapa separada; revisar requisitos vigentes.
+
+## Segurança e homologação
+
+Não há .env, chave de banco, token, JavaScript bridge ou WebView customizada no APK. URL inicial fixa em HTTPS; navegador gerencia sessões e downloads. Manifesto próprio não solicita contatos, localização, SMS, câmera ou armazenamento. Dependências podem incluir permissões de suporte: conferir manifesto mesclado no build. Segurança financeira depende do servidor e RLS/RPCs. Sessão pode ser compartilhada com navegador; logout e proteção do dispositivo são importantes.
+
+Testar login, logout, tema, teclado, navegação voltar, duas famílias, PDF/CSV, seleção de comprovante e abertura do link temporário, Telegram, recuperação e convite, falta de conexão, retorno do segundo plano. Sem push nativo ou modo financeiro offline nesta beta. Compilação e teste físico só após confirmação. Nenhum SQL adicional é necessário.
