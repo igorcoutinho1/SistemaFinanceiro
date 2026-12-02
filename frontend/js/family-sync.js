@@ -16,11 +16,14 @@ export function createFamilySync({ onRefresh, onStatus }) {
         if (channel) { const old = channel; channel = null; void supabase.removeChannel(old).catch(console.warn); }
         status('Sincronização desconectada');
     }
+    // Não interrompe digitação, seleção de campos ou confirmação em diálogos.
+    const editing=()=>!!document.querySelector('dialog[open]')||!!document.activeElement?.closest('input,select,textarea,[contenteditable="true"]');
     async function run() {
         if (!activeGroup || document.hidden) return;
+        if(editing()){queued=true;return;}
         if (running) { queued = true; return; }
         const g = generation, group = activeGroup;
-        running = true;
+        queued=false;running = true;
         try {
             await onRefresh(group);
             if (g === generation) status(`${realtimeReady ? 'Realtime ativo' : 'Consulta periódica'} · ${new Date().toLocaleTimeString('pt-BR')}`);
@@ -35,7 +38,7 @@ export function createFamilySync({ onRefresh, onStatus }) {
     function schedule() {
         if (!activeGroup || document.hidden) return;
         clearTimeout(debounce);
-        debounce = setTimeout(() => void run(), 350);
+        debounce = setTimeout(() => void run(), 850);
     }
     function start(groupId,phase15=false,phase17=false,phase19=false,phase20=false,phase21=false) {
         if (!groupId || activeGroup === groupId) return;
@@ -58,6 +61,8 @@ export function createFamilySync({ onRefresh, onStatus }) {
         });
         timer = setInterval(() => void run(), 30000);
     }
+    document.addEventListener('focusout',()=>{if(queued)schedule();});
+    document.addEventListener('close',()=>{if(queued)schedule();},true);
     window.addEventListener('focus', schedule);
     window.addEventListener('online', schedule);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });

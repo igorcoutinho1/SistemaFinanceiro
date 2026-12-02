@@ -54,7 +54,7 @@ export function setupIntelligence({getGroupId,getUserId}){
  function reset(){epoch++;seq++;clear();msg.textContent='';month.max=todayMonth();month.value=month.max;$('intel-refresh').disabled=false;}
  function visible(){return $('view-intelligence').style.display!=='none';}
  async function refresh(){const group=getGroupId(),user=getUserId(),g=epoch,v=++seq,current=todayMonth(),selected=month.value;month.max=current;if(!group||!user){clear();return;}const valid=()=>g===epoch&&v===seq&&group===getGroupId()&&user===getUserId()&&selected===month.value;
- msg.textContent='Carregando análise…';$('intel-refresh').disabled=true;panel.hidden=true;
+ msg.textContent='Atualizando análise…';$('intel-refresh').disabled=true;
  try{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(selected)||selected<'2020-01'||selected>current)throw Error('Escolha um mês de 2020 até o atual.');
  const columns='id,due_date,type,status,amount,category_name,recurrence_id';
  const [rows,future,budgets]=await Promise.all([fetchTransactions(group,{from:shiftMonth(selected,-23)+'-01',before:monthRange(selected).before,columns}),fetchTransactions(group,{from:shiftMonth(current,1)+'-01',before:shiftMonth(current,4)+'-01',columns}),selected===current?readBudgets(group).catch(()=>null):Promise.resolve([])]);

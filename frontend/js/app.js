@@ -11,6 +11,8 @@ import { setupRecurring } from './recurring.js';
 import { setupIntelligence } from './intelligence.js';
 import { setupCalendar } from './calendar.js';
 import { setupFamilyAnalysis } from './family-analysis.js';
+import {setupPdfReports} from './pdf-reports.js';
+import {syncDecision} from './phase28-model.js';
 import { canDelete } from './family-analysis-model.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
@@ -89,6 +91,8 @@ const calendar=setupCalendar({getGroupId:()=>currentGroupId,getUserId:()=>curren
     document.querySelector('.menu-item[data-target="view-wallets"]').click();
 }});
 const familyAnalysis=setupFamilyAnalysis({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
+const pdfReports=setupPdfReports({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getName:()=>userMetadata.full_name||ui.userName.textContent});
+let syncStamp=null;
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -106,12 +110,19 @@ const familySync = createFamilySync({
             await supabase.auth.signOut();
             return;
         }
-        await loadTransactions({ automate: false });
-        if (group === currentGroupId && user === currentUserId && currentUserRole === 'admin') await loadFamilyMembers();
+        const {data:stamp,error:stampError}=await supabase.rpc('phase28_sync_stamp',{p_group:group});
+        if(user!==currentUserId||group!==currentGroupId)return;
+        if(stampError&&!['PGRST202','42883'].includes(stampError.code))throw stampError;
+        const decision=syncDecision(syncStamp,stampError?null:stamp);
+        if(decision==='full'){
+            await loadTransactions({automate:false,strict:true});
+            if(group===currentGroupId&&user===currentUserId&&currentUserRole==='admin')await loadFamilyMembers();
+        }else if(decision==='notifications')await notifications.refresh();
+        if(group===currentGroupId&&user===currentUserId)syncStamp=stampError?null:stamp;
     }
 });
 function resetFamilyContext() {
-    familySync.stop();
+    familySync.stop();syncStamp=null;pdfReports.reset();
     currentGroupId = null;
     currentUserRole = 'member';
     currentMonthTransactions = [];
@@ -225,10 +236,10 @@ supabase.auth.onAuthStateChange((event, session) => {
     currentUserId = user.id;
     userMetadata = user.user_metadata || {};
     ui.userName.textContent = userMetadata.full_name || user.email;
+    if (sameUser && (currentGroupId || authInitializing)) return;
     ui.setSalary.value = userMetadata.fixed_salary || '';
     ui.setVa.value = userMetadata.fixed_va || '';
     ui.setVaDay.value = userMetadata.va_day || '';
-    if (sameUser && (currentGroupId || authInitializing)) return;
     const generation = authGeneration;
     authInitializing = true;
     ui.authContainer.style.display = 'flex';
@@ -565,7 +576,7 @@ function renderCategoryCharts(categoryTotals) {
                 alertBadge = '<span class="badge badge-pending" style="margin-left:6px;">⚠️ Próximo do Teto</span>';
             }
 
-            return `<div class="animate-fade-in" style="margin-bottom: 12px;">
+            return `<div style="margin-bottom: 12px;">
                 <div class="chart-label">
                     <span>${escapeHtml(item.label)} ${alertBadge}</span>
                     <span class="chart-value">R$ ${item.spent.toFixed(2)} <span style="color:var(--muted); font-weight:normal; font-size:12px;">/ R$ ${item.limit.toFixed(2)} (${rawPct.toFixed(0)}%)</span></span>
@@ -574,7 +585,7 @@ function renderCategoryCharts(categoryTotals) {
             </div>`;
         } else {
             const pct = totalDespesasGeral > 0 ? (item.spent / totalDespesasGeral) * 100 : 0;
-            return `<div class="animate-fade-in" style="margin-bottom: 12px;">
+            return `<div style="margin-bottom: 12px;">
                 <div class="chart-label">
                     <span>${escapeHtml(item.label)} <span style="font-size:11px; color:var(--muted); font-weight:normal;">(sem meta)</span></span>
                     <span class="chart-value">R$ ${item.spent.toFixed(2)} <span style="color:var(--muted); font-weight:normal; font-size:12px;">(${pct.toFixed(0)}%)</span></span>
@@ -616,7 +627,7 @@ function renderTransactionsList() {
         const managedCard=Boolean(t.card_reference_date);
         const deleteBtnHtml = canDelete(t,currentUserRole,currentUserId) ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
 
-        return `<li class="expense-item ${typeClass} ${statusClass} animate-fade-in">
+        return `<li class="expense-item ${typeClass} ${statusClass}">
             <div class="item-info">
                 <div class="item-header"><strong>${escapeHtml(t.title)} ${installText}</strong> ${statusBadge} ${t.recurrence_id?'<span class="badge badge-auto">🔄 Recorrente</span>':''} ${autoDebitBadge} ${receiptHtml}</div>
                 <div class="item-meta"><span>📅 ${dateStr}</span><span>📂 ${escapeHtml(t.category_name)}</span><span>💼 ${escapeHtml(t.wallet_name)}</span>${t.card_id?`<span>💳 ${escapeHtml(wallets.cardLabel(t.card_id))}</span>`:''}${authorTag}${currentUserRole==='member'&&t.created_by===currentUserId&&t.admin_delete_locked===true?'<span class="badge badge-auto" title="Protegido contra exclusão por membro">🔒 Protegido</span>':''}</div>

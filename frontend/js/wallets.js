@@ -90,12 +90,13 @@ export function setupWallets({getGroupId,getRole,onChange}) {
             if(!missing(error))throw error;
             cardsReady=false;cards=[];$('card-migration-msg').hidden=false;$('card-config').hidden=true;$('trx-card').replaceChildren(new Option('Instale a Fase 19',''));$('card-list').replaceChildren();return;
         }
-        cardsReady=true;cards=data||[];$('card-migration-msg').hidden=true;
+        const nextCards=data||[],unchanged=cardsReady&&JSON.stringify(cards)===JSON.stringify(nextCards),previousReady=limitReady;
+        cardsReady=true;cards=nextCards;$('card-migration-msg').hidden=true;
         const probe=await supabase.from('credit_cards').select('credit_limit,alert_percent').eq('financial_group_id',group).limit(0);
         if(epoch!==cardEpoch||request!==cardRequest||group!==getGroupId())return;
         limitReady=!probe.error;
         $('card-limit-fields').hidden=!limitReady;$('card-limit').disabled=!limitReady;$('card-alert-percent').disabled=!limitReady;
-        renderCards();
+        if(!unchanged||previousReady!==limitReady)renderCards();
     }
     function renderInvoices(rows,moves,group){
         const list=$('invoice-list');list.replaceChildren();

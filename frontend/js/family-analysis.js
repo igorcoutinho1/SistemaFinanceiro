@@ -19,13 +19,13 @@ export function setupFamilyAnalysis({getGroupId,getUserId}){
   const group=getGroupId(),user=getUserId(),m=month.value,mode=period.value,e=epoch,v=++seq;
   if(!group||!user){clear();return;}
   const valid=()=>e===epoch&&v===seq&&group===getGroupId()&&user===getUserId()&&m===month.value&&mode===period.value;
-  clear();msg.textContent='Consultando planejamento…';$('fam26-refresh').disabled=true;
+  msg.textContent='Atualizando planejamento…';$('fam26-refresh').disabled=true;
   try{
    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||m<'2000-01'||m>'2100-12')throw Error('Selecione um mês válido.');
    const year=Number(m.slice(0,4)),range=mode==='year'?{from:year+'-01-01',before:(year+1)+'-01-01'}:monthRange(m);
    const {data,error}=await supabase.rpc('phase26_summary',{p_group:group,p_from:range.from,p_before:range.before});
    if(!valid())return;if(error)throw error;if(!Array.isArray(data))throw Error('Resposta inválida.');
-   const {total,people}=familyTotals(data);
+   const {total,people}=familyTotals(data);summary.replaceChildren();list.replaceChildren();
    for(const [k,label,sign] of fields)metric(summary,label,total[k],sign*total[k]);
    for(const p of people){
     const el=node('article','','phase26-person'),head=node('div','','phase26-person-head');

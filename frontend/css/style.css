@@ -457,3 +457,12 @@ input:disabled,select:disabled{background:var(--surface);opacity:.8}
 .phase26-audit-tag[data-operation="UPDATE"]{color:var(--primary)}
 .phase26-audit-tag[data-operation="DELETE"]{color:var(--danger)}
 #fam26-content[hidden]{display:none!important}
+
+/* Fase 28: sem animações de entrada recorrentes. */
+.app-view.animate-fade-in,.expense-item.animate-fade-in{animation:none}
+.phase28-card{margin-bottom:20px}
+.phase28-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;align-items:end;margin:14px 0}
+.phase28-controls .input-group{margin:0;min-width:0}
+.phase28-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.phase28-actions .btn{min-height:44px;width:auto;flex:1}
+#pdf-author-box[hidden]{display:none!important}

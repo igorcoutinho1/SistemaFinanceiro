@@ -295,6 +295,20 @@
                     </div>
                 </div>
 
+                <div class="card phase28-card">
+                    <h3>Relatórios profissionais em PDF</h3>
+                    <p class="report-muted">Arquivo A4 com resumo, gráfico, categorias e detalhamento opcional. Gerado no navegador, sem enviar dados a outros serviços.</p>
+                    <div class="phase28-controls">
+                        <div class="input-group"><label for="pdf-period">Período</label><select id="pdf-period"><option value="month">Mensal</option><option value="year">Anual</option></select></div>
+                        <div class="input-group"><label for="pdf-month">Mês / ano de referência</label><input type="month" id="pdf-month" min="2000-01" max="2100-12"></div>
+                        <div class="input-group"><label for="pdf-scope">Abrangência</label><select id="pdf-scope"><option value="family">Toda a família</option><option value="me">Meus lançamentos</option><option value="author">Outro autor do cadastro</option></select></div>
+                        <div class="input-group" id="pdf-author-box" hidden><label for="pdf-author">Autor</label><select id="pdf-author"></select></div>
+                        <div class="input-group"><label for="pdf-name">Identificação da família (opcional)</label><input id="pdf-name" maxlength="80" placeholder="Ex.: Família Silva"></div>
+                    </div>
+                    <label class="phase19-checkbox"><input id="pdf-detail" type="checkbox" checked> Incluir lançamentos detalhados</label>
+                    <div class="phase28-actions"><button id="pdf-authors" type="button" class="btn outline">Atualizar autores</button><button id="pdf-download" type="button" class="btn primary">Baixar PDF</button></div>
+                    <p id="pdf-message" role="status" aria-live="polite" class="report-muted"></p>
+                </div>
                 <div class="summary-cards">
                     <div class="summary-card income-card"><h4>Receitas Liquidadas (Ano)</h4><h2 id="rep-year-income">R$ 0,00</h2></div>
                     <div class="summary-card expense-card"><h4>Despesas Liquidadas (Ano)</h4><h2 id="rep-year-expense">R$ 0,00</h2></div>
