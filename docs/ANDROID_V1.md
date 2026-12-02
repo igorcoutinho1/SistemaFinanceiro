@@ -29,3 +29,7 @@ Testar login, logout, tema, teclado, navegação voltar, duas famílias, PDF/CSV
 ## Android 02 — validação de compilação
 
 O workflow é acionado por pushes na branch Android, sem filtro de caminhos. Antes de compilar, verifica padrões de segredos; depois verifica assinatura, SHA-256, pacote beta e API mínima. O arquivo apk-info.txt lista metadados e permissões do APK efetivamente gerado. O relatório lint é separado. Nenhuma alteração na main, frontend ou Supabase.
+
+## Beta 1.0.1 — correção de inicialização
+
+O APK 1.0.0 foi instalado, mas relatado como encerrando imediatamente. A biblioteca ABH 2.8.0 chama setComponentEnabledSetting para ManageDataLauncherActivity no startup, mesmo quando o app não declarou esse componente. O manifesto agora declara a Activity interna (não exportada), com URL fixa. O launcher descarta intents externos e oferece fallback para Custom Tabs ou navegador HTTPS em falhas síncronas. Não desabilita a verificação de origem TWA. Causa concreta identificada no código, ainda sem logcat do dispositivo para confirmação. O workflow verifica o manifesto efetivamente compilado. Nova versão 1.0.1-beta, versionCode 2; desinstalar beta anterior se a assinatura de debug variar. Não altera dados, site ou banco. Teste físico necessário.
