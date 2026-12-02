@@ -360,3 +360,25 @@ input:disabled,select:disabled{background:var(--surface);opacity:.8}
 .phase21-item p{margin:6px 0}
 .phase21-item>.phase21-actions{flex:1 1 100%}
 @media(max-width:600px){.phase21-actions .btn{flex-basis:100%}}
+
+/* Fase 23: análise e modalidades de lançamento, tokens de ambos os temas. */
+.phase23-mode-card{margin-bottom:16px}
+.phase23-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.phase23-modes .btn{min-height:44px;padding:10px 6px;overflow-wrap:anywhere}
+.phase23-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.phase23-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.phase23-controls .btn{width:auto}
+.phase23-grid,.phase23-forecast{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.phase23-block{margin-top:16px}
+.phase23-line{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
+.phase23-tips{list-style:none;padding:0;margin:0}
+.phase23-tip,.phase23-budget{border-bottom:1px solid var(--border);padding:12px 0;overflow-wrap:anywhere}
+.phase23-tip p{color:var(--muted);font-size:14px;margin-top:5px;line-height:1.5}
+.phase23-category{margin:10px 0}
+.phase23-forecast-card{border:1px solid var(--border);border-radius:10px;padding:14px;display:grid;gap:9px;min-width:0}
+.phase23-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin:10px 0}
+#view-intelligence .annual-bars-grid{grid-template-columns:repeat(12,minmax(62px,1fr))}
+#view-intelligence .annual-month span{text-align:center;white-space:nowrap}
+#view-intelligence .summary-card h2{overflow-wrap:anywhere}
+#entry-recurring[hidden],#entry-standard[hidden],#entry-installment-field[hidden],#intel-content[hidden]{display:none!important}
+@media(max-width:480px){.phase23-controls{width:100%}.phase23-controls .input-group,.phase23-controls .btn{flex:1 1 100%}}

@@ -52,7 +52,7 @@
             <nav class="menu" id="main-menu" aria-label="Menu principal">
                 <button class="menu-item active" data-target="view-dashboard" aria-current="page">📊 Visão geral</button>
                 <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
-                <button class="menu-item" data-target="view-recurring">🔄 Despesas recorrentes</button>
+                <button class="menu-item" data-target="view-intelligence">💡 Inteligência financeira</button>
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
                 <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
@@ -144,8 +144,13 @@
             </section>
 
             <section id="view-transactions" class="app-view animate-fade-in" style="display: none;">
-                <h1>Novo Registo</h1>
-                <div class="card form-card">
+                <h1>Lançamentos</h1>
+                <div class="card phase23-mode-card"><h3>O que deseja cadastrar?</h3><div class="phase23-modes" role="group" aria-label="Modalidade de lançamento">
+                    <button type="button" class="btn primary" data-entry-mode="single" aria-pressed="true">Avulso</button>
+                    <button type="button" class="btn outline" data-entry-mode="installment" aria-pressed="false">Parcelado</button>
+                    <button type="button" class="btn outline" data-entry-mode="recurring" aria-pressed="false">Recorrente</button>
+                </div><p id="entry-mode-note" class="report-muted">Um único lançamento de receita ou despesa.</p></div>
+                <div id="entry-standard" class="card form-card">
                     <div class="form-grid">
                         <div class="input-group"><label>Tipo</label><select id="trx-type"><option value="expense">Saída (Despesa)</option><option value="income">Entrada (Receita)</option></select></div>
                         <div class="input-group" id="group-status"><label>Status Inicial</label><select id="trx-status"><option value="pending">⏳ Pendente / A Pagar</option><option value="paid">✅ Liquidado / Pago</option></select></div>
@@ -164,16 +169,13 @@
                         <div class="input-group" id="group-autodebit">
                             <label style="display: flex; align-items: center; gap: 8px; font-size: 15px; cursor: pointer; color: var(--primary);"><input type="checkbox" id="trx-autodebit" style="width: 20px; height: 20px; cursor: pointer;">Ativar Débito Automático</label>
                         </div>
-                        <div class="input-group"><label style="color: var(--muted);">Repetir (Meses / Parcelas)</label><input type="number" id="trx-installments" value="1" min="1" max="360"></div>
+                        <div class="input-group" id="entry-installment-field" hidden><label for="trx-installments">Quantidade de parcelas</label><input type="number" id="trx-installments" value="1" min="2" max="360" step="1"><small class="report-muted">Informe o valor de cada parcela no campo Valor.</small></div>
                     </div>
                     <p id="card-purchase-note" class="report-muted" hidden>Compra de cartão: informe a data da compra; o vencimento será calculado no servidor. O valor informado é o valor de cada parcela.</p>
                     <button id="btn-add-trx" class="btn primary" style="margin-top: 10px;">Gravar Lançamento</button>
                 </div>
-            </section>
-
-
-            <section id="view-recurring" class="app-view animate-fade-in" style="display:none">
-                <h1>Despesas recorrentes</h1>
+                <div id="entry-recurring" hidden>
+                <h2>Despesas recorrentes</h2>
                 <p class="report-muted">Contas que se repetem. Gere automaticamente os próximos 45 dias, mesmo com o ERP fechado, após ativar o agendamento. Não são parcelamentos.</p>
                 <p id="recurring-msg" class="msg" role="status"></p>
                 <div id="recurring-editor" class="card form-card" hidden>
@@ -201,6 +203,33 @@
                     <p class="report-muted">Administradores gerenciam; integrantes consultam. Pausar não cancela despesas já geradas. Encerrar permite excluir pendentes futuros sem afetar pagos.</p>
                     <ul id="recurring-list" class="expense-list"></ul>
                     <div class="phase16-pager"><button id="recurring-prev" class="btn outline" type="button" disabled>Anterior</button><span id="recurring-page">Página 1</span><button id="recurring-next" class="btn outline" type="button" disabled>Próxima</button></div>
+                </div>
+                </div>
+            </section>
+
+            <section id="view-intelligence" class="app-view animate-fade-in" style="display:none">
+                <div class="header-actions phase23-header"><h1>Inteligência financeira</h1><div class="phase23-controls"><div class="input-group"><label for="intel-month">Mês de referência</label><input id="intel-month" type="month" min="2020-01"></div><button id="intel-refresh" class="btn outline" type="button">Atualizar análise</button></div></div>
+                <p class="report-muted">Análise por regras transparentes, sem IA externa. Valores por vencimento, não pela data efetiva de pagamento. Não consulta bancos.</p><p id="intel-msg" role="status" aria-live="polite"></p>
+                <div id="intel-content" hidden>
+                    <p id="intel-note" class="report-muted"></p>
+                    <div class="summary-cards">
+                        <div class="summary-card"><h4>Receitas liquidadas</h4><h2 id="intel-income">—</h2></div>
+                        <div class="summary-card"><h4>Despesas liquidadas</h4><h2 id="intel-expense">—</h2></div>
+                        <div class="summary-card"><h4>Balanço do mês</h4><h2 id="intel-balance">—</h2></div>
+                        <div class="summary-card"><h4>Taxa de economia</h4><h2 id="intel-rate">—</h2><small>Balanço ÷ receitas liquidadas</small></div>
+                        <div class="summary-card"><h4>Despesas pendentes</h4><h2 id="intel-pending">—</h2></div>
+                        <div class="summary-card"><h4>Balanço mensal projetado</h4><h2 id="intel-projected">—</h2><small>Sem saldo anterior</small></div>
+                    </div>
+                    <div class="phase23-grid"><div class="card"><h3>Oportunidades de economia</h3><ul id="intel-tips" class="phase23-tips"></ul></div><div class="card"><h3>Principais categorias</h3><p class="report-muted">Até 10 categorias com maiores despesas pagas</p><div id="intel-categories"></div></div></div>
+                    <div class="card phase23-block"><h3>Evolução dos últimos 12 meses de referência</h3><p id="intel-coverage" class="report-muted"></p>
+                        <div class="summary-cards"><div class="summary-card"><h4>Receitas</h4><h2 id="intel-year-income">—</h2></div><div class="summary-card"><h4>Despesas</h4><h2 id="intel-year-expense">—</h2></div><div class="summary-card"><h4>Balanço do período</h4><h2 id="intel-year-balance">—</h2></div></div>
+                        <p id="intel-compare" class="report-muted"></p><p id="intel-annual-compare" class="report-muted"></p>
+                        <div class="phase23-legend"><span class="val-income">■ Receitas pagas</span><span class="val-expense">■ Despesas pagas</span></div>
+                        <div id="intel-trend" class="annual-bars-grid" aria-label="Receitas e despesas por mês"></div>
+                        <div class="report-table-wrap" tabindex="0" role="region" aria-label="Tabela de evolução financeira"><table class="report-table"><thead><tr><th>Mês</th><th>Receitas</th><th>Despesas</th><th>Balanço</th><th>Balanço acumulado no período</th><th>Registros</th></tr></thead><tbody id="intel-table"></tbody></table></div>
+                    </div>
+                    <div class="card phase23-block"><h3>Metas por categoria</h3><div id="intel-budgets"></div></div>
+                    <div class="card phase23-block"><h3>Próximos três meses a partir de hoje</h3><p class="report-muted">Somente lançamentos já registrados; não estima salários ou recorrências ainda não gerados. Não é saldo bancário. Transferências e movimentações internas não são receitas/despesas nesta análise.</p><div id="intel-forecast" class="phase23-forecast"></div></div>
                 </div>
             </section>
 

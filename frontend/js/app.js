@@ -8,6 +8,7 @@ import { setupPlanning } from './planning.js';
 import { setupAdmin } from './admin.js';
 import { setupNotifications } from './notifications.js';
 import { setupRecurring } from './recurring.js';
+import { setupIntelligence } from './intelligence.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
 
@@ -72,6 +73,7 @@ const planning=setupPlanning({getGroupId:()=>currentGroupId,getUserId:()=>curren
 const adminModule=setupAdmin({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole});
 const notifications=setupNotifications({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
 const recurring=setupRecurring({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
+const intelligence=setupIntelligence({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -113,7 +115,7 @@ function resetFamilyContext() {
     historyModule.reset();
     goalsModule.reset();
     planning.reset();
-    adminModule.reset();adminModule.applyRole();notifications.reset();recurring.reset();
+    adminModule.reset();adminModule.applyRole();notifications.reset();recurring.reset();intelligence.reset();setEntryMode('single');
     if(document.querySelector('.menu-item[data-target="view-admin"]').classList.contains('active'))document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
@@ -141,7 +143,8 @@ menuItems.forEach(item => {
         if (currentGroupId && target === 'view-history') void historyModule.refreshIfVisible();
         if (currentGroupId && target === 'view-goals') void goalsModule.refresh();
         if (currentGroupId && target === 'view-admin' && currentUserRole==='admin') void adminModule.refresh();
-        if (currentGroupId && target === 'view-recurring') void recurring.refresh();
+        if (currentGroupId && target === 'view-transactions' && entryMode==='recurring') void recurring.refresh();
+        if (currentGroupId && target === 'view-intelligence') void intelligence.refresh();
         if (currentGroupId && target === 'view-notifications') void notifications.refresh();
         if (currentGroupId && target === 'view-settings') void notifications.loadSettings();
         if (currentGroupId && target === 'view-dashboard') familySync.schedule();
@@ -626,6 +629,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
             await adminModule.refreshIfVisible();
             await notifications.refresh();
             await recurring.refreshIfVisible();
+            await intelligence.refreshIfVisible();
         }
     });
     dashboardQueue = job;
@@ -766,6 +770,22 @@ async function loadTransactionsInternal(group,user,month,automate) {
     await planning.refresh(group,range.before,walletTotals.Caixinhas||0);
 }
 
+let entryMode='single';
+function setEntryMode(mode){
+    if(!['single','installment','recurring'].includes(mode))return;
+    entryMode=mode;
+    const recurringMode=mode==='recurring',installmentMode=mode==='installment';
+    document.getElementById('entry-standard').hidden=recurringMode;
+    document.getElementById('entry-recurring').hidden=!recurringMode;
+    document.getElementById('entry-installment-field').hidden=!installmentMode;
+    const count=document.getElementById('trx-installments');
+    if(!recurringMode){if(!installmentMode)count.value='1';else if(Number(count.value)<2)count.value='2';}
+    document.getElementById('entry-mode-note').textContent=recurringMode?'Contas fixas com geração automática. Administradores gerenciam as programações.':installmentMode?'Número definido de parcelas mensais. Informe o valor de cada parcela.':'Um único lançamento de receita ou despesa.';
+    document.querySelectorAll('[data-entry-mode]').forEach(b=>{const active=b.dataset.entryMode===mode;b.classList.toggle('primary',active);b.classList.toggle('outline',!active);b.setAttribute('aria-pressed',String(active));});
+    if(recurringMode&&currentGroupId)void recurring.refresh();
+}
+document.querySelectorAll('[data-entry-mode]').forEach(b=>b.addEventListener('click',()=>setEntryMode(b.dataset.entryMode)));
+setEntryMode('single');
 function isManagedCardForm(){
     return document.getElementById('trx-type').value==='expense' && document.getElementById('trx-wallet').value==='Cartão de Crédito';
 }
@@ -784,7 +804,9 @@ ui.btnAddTrx.addEventListener('click', async () => {
     if (!currentGroupId || !currentUserId) return alert('Grupo familiar não carregado.');
     if (!confirm('Deseja gravar este(s) lançamento(s) financeiro(s)? Verifique se os valores estão corretos.')) return;
     const type = document.getElementById('trx-type').value;
-    const installments = parseInt(document.getElementById('trx-installments').value) || 1;
+    if(entryMode==='recurring')return;
+    const installments = entryMode==='installment'?Number(document.getElementById('trx-installments').value):1;
+    if(!Number.isInteger(installments)||(entryMode==='installment'&&installments<2))return alert('Informe pelo menos duas parcelas inteiras.');
     const baseTitle = document.getElementById('trx-title').value;
     const amount = parseFloat(document.getElementById('trx-amount').value);
     const baseDate = document.getElementById('trx-date').value;
@@ -835,7 +857,7 @@ ui.btnAddTrx.addEventListener('click', async () => {
     else {
         document.getElementById('trx-title').value = '';
         document.getElementById('trx-amount').value = '';
-        document.getElementById('trx-installments').value = '1';
+        setEntryMode('single');
         document.getElementById('trx-autodebit').checked = false;
         ui.filterMonth.value = (managedCard && inserted?.length ? inserted.map(t=>t.due_date).sort()[0] : baseDate).slice(0,7);
         document.querySelector('.menu-item[data-target="view-dashboard"]').click();

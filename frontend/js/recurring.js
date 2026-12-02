@@ -13,7 +13,7 @@ export function setupRecurring({getGroupId,getUserId,getRole,onChange}){
  const valid=c=>c.g&&c.g===getGroupId()&&c.u===getUserId()&&c.e===epoch;
  const admin=()=>getRole()==='admin';
  const msg=t=>$('recurring-msg').textContent=t;
- const visible=()=>document.querySelector('[data-target="view-recurring"]')?.classList.contains('active');
+ const visible=()=>document.querySelector('[data-target="view-transactions"]')?.classList.contains('active')&&!$('entry-recurring').hidden;
  function clearForm(){
   editing=null;draftId=null;$('recurring-form').reset();$('recurring-first').min=today();$('recurring-first').value=today();
   for(const id of ['recurring-first','recurring-frequency','recurring-end'])$(id).disabled=false;
