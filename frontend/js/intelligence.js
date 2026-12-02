@@ -49,16 +49,17 @@ function render(r,future,budgets,selected,current){
  for(const m of future){const e=node('div','','phase23-forecast-card');e.append(node('h4',label(m.month)));if(!m.count)e.append(node('p','Sem lançamentos registrados.','report-muted'));else{line(e,'Receitas pendentes',m.pendingIncome);line(e,'Despesas pendentes',m.pendingExpense,-m.pendingExpense);line(e,'Receitas liquidadas',m.income);line(e,'Despesas liquidadas',m.expense,-m.expense);line(e,'Balanço previsto',m.projected);}$('intel-forecast').append(e);}
 }
 export function setupIntelligence({getGroupId,getUserId}){
- let epoch=0,seq=0;const month=$('intel-month'),msg=$('intel-msg'),panel=$('intel-content');
- function clear(){for(const id of ids){$(id).textContent='—';setAmountTone($(id),0);}for(const id of lists)$(id).replaceChildren();for(const id of ['intel-note','intel-coverage','intel-compare','intel-annual-compare'])$(id).textContent='';panel.hidden=true;}
+ let epoch=0,seq=0,renderedKey='';const month=$('intel-month'),msg=$('intel-msg'),panel=$('intel-content');
+ function clear(){renderedKey='';for(const id of ids){$(id).textContent='—';setAmountTone($(id),0);}for(const id of lists)$(id).replaceChildren();for(const id of ['intel-note','intel-coverage','intel-compare','intel-annual-compare'])$(id).textContent='';panel.hidden=true;}
  function reset(){epoch++;seq++;clear();msg.textContent='';month.max=todayMonth();month.value=month.max;$('intel-refresh').disabled=false;}
  function visible(){return $('view-intelligence').style.display!=='none';}
  async function refresh(){const group=getGroupId(),user=getUserId(),g=epoch,v=++seq,current=todayMonth(),selected=month.value;month.max=current;if(!group||!user){clear();return;}const valid=()=>g===epoch&&v===seq&&group===getGroupId()&&user===getUserId()&&selected===month.value;
+ const key=group+'|'+user+'|'+selected+'|'+current;if(renderedKey!==key)clear();
  msg.textContent='Atualizando análise…';$('intel-refresh').disabled=true;
  try{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(selected)||selected<'2020-01'||selected>current)throw Error('Escolha um mês de 2020 até o atual.');
  const columns='id,due_date,type,status,amount,category_name,recurrence_id';
  const [rows,future,budgets]=await Promise.all([fetchTransactions(group,{from:shiftMonth(selected,-23)+'-01',before:monthRange(selected).before,columns}),fetchTransactions(group,{from:shiftMonth(current,1)+'-01',before:shiftMonth(current,4)+'-01',columns}),selected===current?readBudgets(group).catch(()=>null):Promise.resolve([])]);
- if(!valid())return;render(analyze(rows,selected,current),summarize(future,[1,2,3].map(n=>shiftMonth(current,n))),budgets,selected,current);panel.hidden=false;msg.textContent='Atualizado às '+new Date().toLocaleTimeString('pt-BR')+'. Dados conforme vencimentos e status do ERP.';
+ if(!valid())return;render(analyze(rows,selected,current),summarize(future,[1,2,3].map(n=>shiftMonth(current,n))),budgets,selected,current);renderedKey=key;panel.hidden=false;msg.textContent='Atualizado às '+new Date().toLocaleTimeString('pt-BR')+'. Dados conforme vencimentos e status do ERP.';
  }catch(e){if(valid()){clear();msg.textContent='Falha ao carregar análise: '+(e?.message||'erro inesperado');}}finally{if(valid())$('intel-refresh').disabled=false;}}
  month.addEventListener('change',()=>void refresh());$('intel-refresh').addEventListener('click',()=>void refresh());reset();return {reset,refresh,refreshIfVisible:()=>visible()?refresh():Promise.resolve()};
 }

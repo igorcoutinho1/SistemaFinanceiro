@@ -29,7 +29,7 @@ export function setupNotifications({getGroupId,getUserId}){
   try{const s=await rpc('phase20_settings');if(!valid(c)||v!==settingsSeq)return;ready=true;if(force||!dirty)renderSettings(s);}
   catch(e){if(valid(c)&&v===settingsSeq){ready=false;status(errorText(e));}}
  }
- async function refresh(){
+ async function refresh(strict=false){
   const c=ctx(),v=++seq;if(!c.g)return;
   try{
    const [count,rows]=await Promise.all([supabase.from('family_notifications').select('id',{count:'exact',head:true}).eq('financial_group_id',c.g).eq('recipient_id',c.u).is('read_at',null),supabase.from('family_notifications').select('*').eq('financial_group_id',c.g).eq('recipient_id',c.u).order('created_at',{ascending:false}).order('id',{ascending:false}).range(page*25,page*25+25)]);
@@ -45,7 +45,7 @@ export function setupNotifications({getGroupId,getUserId}){
    }
    if(!rows.data.length)list.append(node('li','Nenhuma notificação nesta página.','report-muted'));
    $('notify-status').textContent='Avisos exclusivos da sua família.';pager();
-  }catch(e){if(valid(c)&&v===seq){badge(0);$('notify-status').textContent=errorText(e);}}
+  }catch(e){if(valid(c)&&v===seq){$('notify-status').textContent=errorText(e);if(strict)throw e;}}
  }
  async function action(fn){if(busy)return;busy=true;const c=ctx();try{if(!valid(c))throw Error('Entre novamente.');await fn(c);}catch(e){if(valid(c))status(errorText(e));}finally{busy=false;}}
  $('notify-form').addEventListener('input',()=>{dirty=true;});

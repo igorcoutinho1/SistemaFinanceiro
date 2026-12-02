@@ -466,3 +466,11 @@ input:disabled,select:disabled{background:var(--surface);opacity:.8}
 .phase28-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 .phase28-actions .btn{min-height:44px;width:auto;flex:1}
 #pdf-author-box[hidden]{display:none!important}
+
+/* Fase 29 — acessibilidade e estabilidade de layout. */
+.phase29-sync{font-size:12px;min-height:36px;width:auto;margin-top:6px}
+#family-sync-status{overflow-wrap:anywhere}
+.app-view,.card,.summary-card,.item-info,.item-value{min-width:0}
+.item-info strong,.author-tag,.phase26-person h3{overflow-wrap:anywhere}
+@media(max-width:600px){.phase29-sync{min-height:44px}.expense-item{overflow-wrap:anywhere}.actions-cell button{min-width:44px;min-height:44px}.modal-box input[type=file]{max-width:100%}.modal-box .btn{white-space:normal}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

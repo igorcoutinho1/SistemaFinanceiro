@@ -11,14 +11,15 @@ const fields=[['paid_income','Receitas recebidas',1],['paid_expense','Despesas p
 function metric(parent,label,n,tone){const el=node('div','','phase26-metric'),v=node('strong',money(n));setAmountTone(v,tone);el.append(node('span',label),v);parent.append(el);}
 function share(parent,label,n,cls){const l=node('div','','phase26-share'),track=node('div','','phase26-track'),fill=node('div','','phase26-fill '+cls);fill.style.width=Math.max(0,Math.min(100,n??0))+'%';track.append(fill);l.append(node('p',label+' · '+pct(n)),track);parent.append(l);}
 export function setupFamilyAnalysis({getGroupId,getUserId}){
- let epoch=0,seq=0;
+ let epoch=0,seq=0,renderedKey='';
  const month=$('fam26-month'),period=$('fam26-period'),msg=$('fam26-message'),content=$('fam26-content'),summary=$('fam26-summary'),list=$('fam26-list');
- function clear(){summary.replaceChildren();list.replaceChildren();content.hidden=true;}
+ function clear(){renderedKey='';summary.replaceChildren();list.replaceChildren();content.hidden=true;}
  function reset(){epoch++;seq++;clear();month.value=nowMonth();period.value='month';msg.textContent='';$('fam26-refresh').disabled=false;}
  async function refresh(){
   const group=getGroupId(),user=getUserId(),m=month.value,mode=period.value,e=epoch,v=++seq;
   if(!group||!user){clear();return;}
   const valid=()=>e===epoch&&v===seq&&group===getGroupId()&&user===getUserId()&&m===month.value&&mode===period.value;
+  const key=group+'|'+user+'|'+m+'|'+mode;if(renderedKey!==key)clear();
   msg.textContent='Atualizando planejamento…';$('fam26-refresh').disabled=true;
   try{
    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||m<'2000-01'||m>'2100-12')throw Error('Selecione um mês válido.');
@@ -34,7 +35,7 @@ export function setupFamilyAnalysis({getGroupId,getUserId}){
     share(el,'Participação nas receitas recebidas',p.incomeShare,'phase26-green');share(el,'Participação nas despesas pagas',p.expenseShare,'phase26-red');list.append(el);
    }
    if(!people.length)list.append(node('p','Nenhum integrante ou lançamento encontrado.','report-muted'));
-   content.hidden=false;msg.textContent=(mode==='year'?'Ano '+year:'Mês '+m.split('-').reverse().join('/'))+' · '+total.count+' lançamento(s) · atualizado às '+new Date().toLocaleTimeString('pt-BR')+'.';
+   renderedKey=key;content.hidden=false;msg.textContent=(mode==='year'?'Ano '+year:'Mês '+m.split('-').reverse().join('/'))+' · '+total.count+' lançamento(s) · atualizado às '+new Date().toLocaleTimeString('pt-BR')+'.';
   }catch(err){if(valid()){clear();msg.textContent=['PGRST202','42883'].includes(err?.code)?'Execute a migração SQL da Fase 26.':'Falha ao consultar planejamento: '+(err?.message||'erro inesperado');}}
   finally{if(valid())$('fam26-refresh').disabled=false;}
  }

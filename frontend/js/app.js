@@ -12,7 +12,7 @@ import { setupIntelligence } from './intelligence.js';
 import { setupCalendar } from './calendar.js';
 import { setupFamilyAnalysis } from './family-analysis.js';
 import {setupPdfReports} from './pdf-reports.js';
-import {syncDecision} from './phase28-model.js';
+import {receiptExtension,syncResult} from './phase29-model.js';
 import { canDelete } from './family-analysis-model.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
@@ -49,6 +49,7 @@ let currentUserId = null;
 let currentUserRole = 'member';
 let userMetadata = {};
 let pendingTransactionIdToPay = null;
+let receiptBusy=false;
 let currentMonthTransactions = [];
 let groupBudgets = [];
 let activeStatusFilter = 'all';
@@ -95,32 +96,27 @@ const pdfReports=setupPdfReports({getGroupId:()=>currentGroupId,getUserId:()=>cu
 let syncStamp=null;
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
-    onRefresh: async group => {
+    onRefresh: async (group,force=false) => {
         const user = currentUserId;
         if (!user || group !== currentGroupId) return;
-        const { data, error } = await supabase.from('memberships')
-            .select('financial_group_id,role').eq('user_id',user).maybeSingle();
-        if (error) throw error;
-        if (user !== currentUserId || group !== currentGroupId) return;
-        if (!data || data.financial_group_id !== group || data.role !== currentUserRole) {
-            resetFamilyContext();
-            ui.appLayout.style.display = 'none';
-            ui.authContainer.style.display = 'flex';
-            ui.authMsg.textContent = 'Seu vínculo familiar mudou. Entre novamente.';
-            await supabase.auth.signOut();
-            return;
-        }
-        const {data:stamp,error:stampError}=await supabase.rpc('phase28_sync_stamp',{p_group:group});
+        const {data,error}=await supabase.rpc('phase29_sync',{p_group:group});
         if(user!==currentUserId||group!==currentGroupId)return;
-        if(stampError&&!['PGRST202','42883'].includes(stampError.code))throw stampError;
-        const decision=syncDecision(syncStamp,stampError?null:stamp);
+        if(error)throw new Error(['PGRST202','42883'].includes(error.code)?'Instale o SQL da Fase 29 para sincronizar.':error.message);
+        const decision=syncResult(syncStamp,data,currentUserRole,force);
+        if(decision==='revoked'){
+            resetFamilyContext();
+            ui.appLayout.style.display='none';ui.authContainer.style.display='flex';
+            ui.authMsg.textContent='Seu vínculo familiar mudou. Entre novamente.';
+            await supabase.auth.signOut();return;
+        }
         if(decision==='full'){
             await loadTransactions({automate:false,strict:true});
             if(group===currentGroupId&&user===currentUserId&&currentUserRole==='admin')await loadFamilyMembers();
-        }else if(decision==='notifications')await notifications.refresh();
-        if(group===currentGroupId&&user===currentUserId)syncStamp=stampError?null:stamp;
+        }else if(decision==='notifications')await notifications.refresh(true);
+        if(group===currentGroupId&&user===currentUserId)syncStamp=data.stamp;
     }
 });
+document.getElementById('sync-now').addEventListener('click',()=>familySync.manual());
 function resetFamilyContext() {
     familySync.stop();syncStamp=null;pdfReports.reset();
     currentGroupId = null;
@@ -456,14 +452,21 @@ ui.familyMembersList.addEventListener('click', async (e) => {
     const btn = e.target.closest('.btn-remove-member');
     if (!btn) return;
     if (confirm('Deseja desvincular este membro do grupo familiar?')) {
-        await supabase.from('memberships').delete().eq('user_id', btn.getAttribute('data-uid')).eq('financial_group_id', currentGroupId);
-        await loadFamilyMembers();
+        const group=currentGroupId,user=currentUserId;btn.disabled=true;
+        try{
+            const {data,error}=await supabase.rpc('phase29_remove_member',{p_group:group,p_user:btn.getAttribute('data-uid')});
+            if(group!==currentGroupId||user!==currentUserId)return;
+            if(error||data!==true)throw Error(error?.message||'O membro não foi removido.');
+            ui.familyMsg.style.color='var(--success)';ui.familyMsg.textContent='Integrante desvinculado.';
+            await loadFamilyMembers();familySync.schedule();
+        }catch(e){if(group===currentGroupId&&user===currentUserId){ui.familyMsg.style.color='var(--danger)';ui.familyMsg.textContent=e.message||'Falha ao desvincular.';}}
+        finally{btn.disabled=false;}
     }
 });
 
 ui.btnGenerateInvite.addEventListener('click', async () => {
     ui.familyMsg.textContent = 'Gerando código...';
-    const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const randomPart = Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
     const inviteCode = `FAM-${randomPart}`;
     const { error } = await supabase.from('family_invites').insert([{
         financial_group_id: currentGroupId,
@@ -838,7 +841,7 @@ ui.btnAddTrx.addEventListener('click', async () => {
     const installments = entryMode==='installment'?Number(document.getElementById('trx-installments').value):1;
     if(!Number.isInteger(installments)||(entryMode==='installment'&&installments<2))return alert('Informe pelo menos duas parcelas inteiras.');
     const baseTitle = document.getElementById('trx-title').value;
-    const amount = parseFloat(document.getElementById('trx-amount').value);
+    const amount = Number(document.getElementById('trx-amount').value);
     const baseDate = document.getElementById('trx-date').value;
     const selectedStatus = document.getElementById('trx-status').value;
     const isAutoDebit = document.getElementById('trx-autodebit').checked;
@@ -846,7 +849,7 @@ ui.btnAddTrx.addEventListener('click', async () => {
     const cardId=document.getElementById('trx-card').value;
     if(managedCard&&(!wallets.cardsAvailable()||!cardId))return alert('Selecione um cartão ativo em Carteiras e Faturas. Instale a Fase 19 se necessário.');
 
-    if (!baseTitle.trim() || !Number.isFinite(amount) || amount<=0 || amount>1000000000 || !baseDate || installments<1 || installments>360) return alert('Preencha data, valor positivo, descrição e parcelas válidas.');
+    if (!baseTitle.trim() || !Number.isFinite(amount) || amount<=0 || amount>1000000000 || Math.abs(amount*100-Math.round(amount*100))>0.00001 || !baseDate || installments<1 || installments>360) return alert('Preencha data, valor positivo, descrição e parcelas válidas.');
     ui.btnAddTrx.textContent = 'Processando...';
     ui.btnAddTrx.disabled = true;
 
@@ -896,44 +899,33 @@ ui.btnAddTrx.addEventListener('click', async () => {
 });
 
 ui.btnCancelReceipt.addEventListener('click', () => {
+    if(receiptBusy)return;
     ui.receiptModal.style.display = 'none';
     ui.receiptFile.value = '';
     pendingTransactionIdToPay = null;
 });
 
 ui.btnConfirmReceipt.addEventListener('click', async () => {
-    const file = ui.receiptFile.files[0];
-    if (!file) { ui.receiptMsg.style.color = 'var(--danger)'; ui.receiptMsg.textContent = 'Selecione um ficheiro para poder pagar!'; return; }
-
-    ui.btnConfirmReceipt.textContent = 'A carregar...';
-    ui.btnConfirmReceipt.disabled = true;
-    ui.receiptMsg.textContent = 'A fazer upload seguro...';
-    ui.receiptMsg.style.color = 'var(--primary)';
-
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${Date.now()}_${Math.random().toString(36).substring(2)}.${fileExt}`;
-    const { error: uploadError } = await supabase.storage.from('receipts').upload(fileName, file);
-    if (uploadError) {
-        ui.btnConfirmReceipt.textContent = 'Anexar e Pagar';
-        ui.btnConfirmReceipt.disabled = false;
-        ui.receiptMsg.style.color = 'var(--danger)';
-        ui.receiptMsg.textContent = "Erro no Upload: Certifique-se que criou o bucket 'receipts'.";
-        return;
-    }
-
-    const { data: publicUrlData } = supabase.storage.from('receipts').getPublicUrl(fileName);
-    const { error: dbError } = await supabase.from('transactions').update({ status: 'paid', receipt_url: publicUrlData.publicUrl }).eq('id', pendingTransactionIdToPay);
-    ui.btnConfirmReceipt.textContent = 'Anexar e Pagar';
-    ui.btnConfirmReceipt.disabled = false;
-
-    if (dbError) { ui.receiptMsg.style.color = 'var(--danger)'; ui.receiptMsg.textContent = 'Erro ao guardar: ' + dbError.message; }
-    else {
-        ui.receiptModal.style.display = 'none';
-        ui.receiptFile.value = '';
-        ui.receiptMsg.textContent = '';
-        pendingTransactionIdToPay = null;
-        await loadTransactions();
-    }
+    if(receiptBusy)return;
+    const file=ui.receiptFile.files[0],ext=receiptExtension(file?.type,file?.size);
+    const group=currentGroupId,user=currentUserId,id=pendingTransactionIdToPay;
+    const t=currentMonthTransactions.find(x=>String(x.id)===id);
+    if(!ext){ui.receiptMsg.textContent='Anexe PDF, JPG, PNG ou WEBP de até 10 MB.';return;}
+    if(!group||!user||!t||t.status!=='pending'||t.card_reference_date||t.edit_revision==null){ui.receiptMsg.textContent='Lançamento desatualizado. Abra novamente.';return;}
+    const valid=()=>group===currentGroupId&&user===currentUserId&&id===pendingTransactionIdToPay;
+    receiptBusy=true;ui.btnConfirmReceipt.disabled=true;ui.btnCancelReceipt.disabled=true;ui.receiptMsg.textContent='Enviando comprovante…';
+    try{
+        const path='phase29-'+crypto.randomUUID()+'.'+ext;
+        const {error:up}=await supabase.storage.from('receipts').upload(path,file,{contentType:file.type,upsert:false});
+        if(up)throw up;
+        if(!valid())return;
+        const {error}=await supabase.rpc('phase29_pay_expense',{p_group:group,p_id:id,p_revision:t.edit_revision,p_path:path});
+        if(error)throw error;
+        if(!valid())return;
+        ui.receiptModal.style.display='none';ui.receiptFile.value='';ui.receiptMsg.textContent='';pendingTransactionIdToPay=null;
+        await loadTransactions({automate:false,strict:true});
+    }catch(e){if(valid()){ui.receiptMsg.style.color='var(--danger)';ui.receiptMsg.textContent='Não foi possível registrar pagamento: '+(e.message||e);}else if(group===currentGroupId&&user===currentUserId){alert('Pagamento registrado; não foi possível atualizar a tela. Consulte o lançamento antes de repetir.');}}
+    finally{receiptBusy=false;ui.btnConfirmReceipt.disabled=false;ui.btnCancelReceipt.disabled=false;familySync.schedule();}
 });
 
 ui.transactionsList.addEventListener('click', async (e) => {
@@ -958,8 +950,12 @@ ui.transactionsList.addEventListener('click', async (e) => {
             } else if (!confirm('Confirma o recebimento deste valor? O seu saldo será atualizado.')) return;
         } else if (!confirm('Deseja reverter para PENDENTE? O valor sairá do seu saldo e o comprovante continuará salvo.')) return;
 
-        btn.textContent = '...';
-        const { error } = await supabase.from('transactions').update({ status: currentStatus === 'paid' ? 'pending' : 'paid' }).eq('id', id).eq('financial_group_id',currentGroupId).select('id').single();
+        const group=currentGroupId,user=currentUserId,t=currentMonthTransactions.find(x=>String(x.id)===id);
+        if(!t||t.status!==currentStatus||t.edit_revision==null)return alert('Lançamento desatualizado. Atualize os dados.');
+        btn.disabled=true;btn.textContent='...';
+        const {error}=await supabase.from('transactions').update({status:currentStatus==='paid'?'pending':'paid'}).eq('id',id).eq('financial_group_id',group).eq('status',currentStatus).eq('edit_revision',t.edit_revision).select('id').single();
+        if(group!==currentGroupId||user!==currentUserId)return;
+        btn.disabled=false;
         if (error) alert('Não foi possível alterar o status: ' + error.message);
         await loadTransactions();
     }

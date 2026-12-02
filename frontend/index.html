@@ -48,6 +48,7 @@
                 <p id="user-name" class="user-name"></p>
                 <span id="user-role-badge" class="badge badge-paid" style="display: inline-block; margin-top: 6px; font-size: 11px;"></span>
                 <p id="family-sync-status" role="status" aria-live="polite"></p>
+                <button type="button" id="sync-now" class="btn outline phase29-sync" aria-label="Atualizar dados financeiros">↻ Atualizar dados</button>
             </div>
             <nav class="menu" id="main-menu" aria-label="Menu principal">
                 <button class="menu-item active" data-target="view-dashboard" aria-current="page">📊 Visão geral</button>
@@ -566,7 +567,7 @@
         <div class="modal-box animate-fade-in">
             <h3>🔒 Anexar Comprovante</h3>
             <p>Para considerar esta despesa como liquidada, é necessário anexar o comprovante de pagamento (Imagem ou PDF).</p>
-            <input type="file" id="receipt-file" accept="image/*,application/pdf" style="margin: 15px 0; border: 1px dashed var(--primary); background: var(--bg);">
+            <input type="file" id="receipt-file" accept="image/jpeg,image/png,image/webp,application/pdf" style="margin: 15px 0; border: 1px dashed var(--primary); background: var(--bg);">
             <div style="display: flex; gap: 10px;">
                 <button id="btn-cancel-receipt" class="btn danger outline">Cancelar</button>
                 <button id="btn-confirm-receipt" class="btn primary">Anexar e Pagar</button>
