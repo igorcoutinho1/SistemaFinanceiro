@@ -212,7 +212,7 @@ export function setupWallets({getGroupId,getRole,onChange}) {
         if(!file||!ext||file.size>10*1024*1024)throw Error('Anexe PDF, JPG, PNG ou WEBP de até 10 MB.');
         if(!confirm('Liquidar toda a fatura de '+brl(p.amount)+'? A baixa não poderá ser desfeita nesta versão.'))return;
         const path='phase15-'+crypto.randomUUID()+'.'+ext;
-        const up=await supabase.storage.from('receipts').upload(path,file,{contentType:file.type,upsert:false});
+        const up=await supabase.storage.from('receipts').upload(path,file,{contentType:file.type,upsert:false,cacheControl:'0'});
         if(up.error)throw up.error;
         if(p.group!==getGroupId())throw Error('Grupo alterado durante upload.');
         await rpc('phase19_pay_invoice',{p_group:p.group,p_card:p.cardId,p_due:p.due,p_expected_ids:p.ids,p_amount:p.amount,p_receipt_path:path});

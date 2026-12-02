@@ -1,0 +1,2 @@
+export function receiptPath(value){const prefix="https://bwohtlstxxbbinfqbjjm.supabase.co/storage/v1/object/public/receipts/";if(typeof value!=="string"||!value.startsWith(prefix))return null;const path=value.slice(prefix.length);return /^[a-zA-Z0-9_-]{1,150}\.[a-zA-Z0-9]{1,12}$/.test(path)?path:null;}
+export function signedUrlAllowed(value,path){const prefix="https://bwohtlstxxbbinfqbjjm.supabase.co/storage/v1/object/sign/receipts/"+path+"?token=";return typeof value==="string"&&value.startsWith(prefix)&&/^[A-Za-z0-9_.-]+$/.test(value.slice(prefix.length));}

@@ -474,3 +474,7 @@ input:disabled,select:disabled{background:var(--surface);opacity:.8}
 .item-info strong,.author-tag,.phase26-person h3{overflow-wrap:anywhere}
 @media(max-width:600px){.phase29-sync{min-height:44px}.expense-item{overflow-wrap:anywhere}.actions-cell button{min-width:44px;min-height:44px}.modal-box input[type=file]{max-width:100%}.modal-box .btn{white-space:normal}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+.phase30-version{font-size:11px;color:var(--muted);margin:4px 0 8px}
+button.receipt-link{background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--primary);padding:5px 8px;font:inherit;font-size:12px;cursor:pointer;max-width:100%;white-space:normal}
+@media(max-width:600px){button.receipt-link{min-height:44px}}

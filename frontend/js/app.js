@@ -2,7 +2,8 @@ import { supabase } from './supabase.js';
 import { setupReports, fetchTransactions, monthRange } from './reports.js';
 import { createFamilySync } from './family-sync.js';
 import { setupWallets, fetchWalletMovements, applyWalletMovements } from './wallets.js';
-import { setupHistory, safeReceiptUrl } from './history.js';
+import { setupHistory } from './history.js';
+import {receiptPath,openReceipt} from './receipt-viewer.js';
 import { setupGoals, fetchGoalDeltas, applyGoalDeltas } from './goals.js';
 import { setupPlanning } from './planning.js';
 import { setupAdmin } from './admin.js';
@@ -624,8 +625,7 @@ function renderTransactionsList() {
         const dateObj = new Date(t.due_date + 'T00:00:00');
         const dateStr = dateObj.toLocaleDateString('pt-BR').substring(0, 5);
         const installText = t.installment_info ? ` <i>(${escapeHtml(t.installment_info)})</i>` : '';
-        const receiptUrl = safeReceiptUrl(t.receipt_url);
-        const receiptHtml = receiptUrl ? `<a href="${escapeHtml(receiptUrl)}" target="_blank" rel="noopener noreferrer" class="receipt-link">📎 Ver Recibo</a>` : '';
+        const receiptHtml = receiptPath(t.receipt_url) ? `<button type="button" class="receipt-link btn-view-receipt" data-id="${escapeHtml(t.id)}">📎 Ver comprovante</button>` : (t.receipt_url?'<span class="report-muted">Comprovante antigo indisponível</span>':'');
         const authorTag = t.created_by_name ? `<span class="author-tag">👤 ${escapeHtml(t.created_by_name)}</span>` : '';
         const managedCard=Boolean(t.card_reference_date);
         const deleteBtnHtml = canDelete(t,currentUserRole,currentUserId) ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
@@ -916,7 +916,7 @@ ui.btnConfirmReceipt.addEventListener('click', async () => {
     receiptBusy=true;ui.btnConfirmReceipt.disabled=true;ui.btnCancelReceipt.disabled=true;ui.receiptMsg.textContent='Enviando comprovante…';
     try{
         const path='phase29-'+crypto.randomUUID()+'.'+ext;
-        const {error:up}=await supabase.storage.from('receipts').upload(path,file,{contentType:file.type,upsert:false});
+        const {error:up}=await supabase.storage.from('receipts').upload(path,file,{contentType:file.type,upsert:false,cacheControl:'0'});
         if(up)throw up;
         if(!valid())return;
         const {error}=await supabase.rpc('phase29_pay_expense',{p_group:group,p_id:id,p_revision:t.edit_revision,p_path:path});
@@ -932,6 +932,11 @@ ui.transactionsList.addEventListener('click', async (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
     const id = btn.getAttribute('data-id');
+    if(btn.classList.contains('btn-view-receipt')){
+        const group=currentGroupId,user=currentUserId,t=currentMonthTransactions.find(row=>String(row.id)===id);
+        if(t&&group&&user)void openReceipt(t.receipt_url,()=>group===currentGroupId&&user===currentUserId);
+        return;
+    }
     if(btn.classList.contains('btn-edit')||btn.classList.contains('btn-manage-receipt')){
         const t=currentMonthTransactions.find(row=>String(row.id)===id);
         if(btn.classList.contains('btn-edit'))historyModule.openEdit(t);else historyModule.openReceipt(t);

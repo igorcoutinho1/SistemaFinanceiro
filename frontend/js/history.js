@@ -1,14 +1,11 @@
 import { supabase } from './supabase.js';
 import { canDelete } from './family-analysis-model.js';
+import {receiptPath,openReceipt as viewPrivateReceipt} from './receipt-viewer.js';
 
 const $=id=>document.getElementById(id);
 const brl=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const errorText=e=>['PGRST202','42703'].includes(e?.code)?'Execute o SQL da Fase 16 e recarregue.':(e?.message||'Falha inesperada.');
 const wallets=['Conta Principal','Vale Alimentação','Cartão de Crédito','Reserva'];
-export function safeReceiptUrl(value){
-    try{const u=new URL(value);if(u.origin==='https://bwohtlstxxbbinfqbjjm.supabase.co'&&u.pathname.startsWith('/storage/v1/object/public/receipts/'))return u.href;}catch{}
-    return '';
-}
 export function parseSearchAmount(value){
     const s=String(value||'').trim().replace(/^R\$\s*/i,'');
     let n;
@@ -57,8 +54,8 @@ export function setupHistory({getGroupId,getUserId,getRole,getCardLabel,onDelete
                 if(canEdit(t))actions.append(button('Editar',()=>{if(valid(c))openEdit(t);}));
                 if(canDelete(t,getRole(),getUserId()))actions.append(button('Excluir',()=>{if(valid(c))onDelete(t);}));
                 if(canReceipt(t))actions.append(button(t.receipt_url?'Trocar comprovante':'Anexar comprovante',()=>{if(valid(c))openReceipt(t);}));
-                const url=safeReceiptUrl(t.receipt_url);
-                if(url){const a=node('a','Ver comprovante','receipt-link');a.href=url;a.target='_blank';a.rel='noopener noreferrer';actions.append(a);}
+                if(receiptPath(t.receipt_url))actions.append(button('Ver comprovante',()=>{if(valid(c))void viewPrivateReceipt(t.receipt_url,()=>valid(c));}));
+                else if(t.receipt_url)actions.append(node('span','Comprovante antigo indisponível','report-muted'));
                 li.append(details,actions);list.append(li);
             }
             $('history-message').textContent=rows.length?rows.length+' lançamento(s) nesta página.':'Nenhum lançamento encontrado.';
@@ -120,7 +117,7 @@ export function setupHistory({getGroupId,getUserId,getRole,getCardLabel,onDelete
         if(!f||!ext||f.size>10*1024*1024)throw Error('Anexe PDF, JPG, PNG ou WEBP de até 10 MB.');
         if(!confirm('Confirmar novo comprovante? O arquivo anterior não será excluído automaticamente.'))return;
         const path='phase16-'+crypto.randomUUID()+'.'+ext;
-        const {error}=await supabase.storage.from('receipts').upload(path,f,{contentType:f.type,upsert:false});
+        const {error}=await supabase.storage.from('receipts').upload(path,f,{contentType:f.type,upsert:false,cacheControl:'0'});
         if(error)throw error;
         if(!valid(c))throw Error('Grupo alterado durante o envio.');
         await rpc('phase16_receipt',{p_group:c.group,p_id:String(c.t.id),p_revision:c.t.edit_revision,p_path:path});
