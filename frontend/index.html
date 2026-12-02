@@ -304,10 +304,24 @@
                                 <div class="input-group"><label for="card-close">Dia do fechamento</label><input id="card-close" type="number" min="1" max="31" required></div>
                                 <div class="input-group"><label for="card-due">Dia do vencimento</label><input id="card-due" type="number" min="1" max="31" required></div>
                             </div>
+                            <div id="card-limit-fields" class="form-grid" hidden>
+                                <div class="input-group"><label for="card-limit">Limite total do cartão (R$)</label><input id="card-limit" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Opcional" disabled><small class="report-muted">Deixe vazio se não souber o limite.</small></div>
+                                <div class="input-group"><label for="card-alert-percent">Alerta a partir de (%)</label><input id="card-alert-percent" type="number" min="1" max="100" step="1" value="80" required disabled></div>
+                            </div>
                             <label class="phase19-checkbox"><input type="checkbox" id="card-active" checked> Cartão ativo para novas compras</label>
                             <button id="card-save" class="btn primary" type="submit">Salvar cartão</button>
                         </form>
                         <p class="report-muted">Compras no dia do fechamento entram no ciclo atual. Dias inexistentes são ajustados ao último dia do mês.</p>
+                    </div>
+                    <div class="card" style="margin-bottom:24px">
+                        <h3>Limites e comprometimento dos cartões</h3>
+                        <p class="report-muted">Posição atual, independente do mês de faturas selecionado. Limite utilizado = todas as compras e parcelas pendentes registradas, inclusive futuras. Não consulta o banco; não impede compras nem confirma pagamentos bancários. Alertas visuais apenas.</p>
+                        <p id="card-limits-message" role="status" class="report-muted"></p>
+                        <div id="card-limits-content" hidden>
+                            <div id="card-limits-summary" class="phase24-metrics"></div>
+                            <p id="card-limits-legacy" class="report-muted"></p>
+                            <div id="card-limits-list" class="phase24-grid"></div>
+                        </div>
                     </div>
                     <div class="card" style="margin-bottom:24px">
                         <h3>Faturas do mês selecionado</h3>

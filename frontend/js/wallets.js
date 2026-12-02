@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js';
 import { fetchTransactions, monthRange } from './reports.js';
+import { setupCardLimits } from './card-limits.js';
 
 const $ = id => document.getElementById(id);
 const brl = n => Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -32,6 +33,7 @@ export function applyWalletMovements(totals,rows) {
 }
 export function setupWallets({getGroupId,getRole,onChange}) {
     let version=0,enabled=false,config=null,dirty=false,payment=null,transferId=null,writing=false,cards=[],cardsReady=false,cardEpoch=0,cardRequest=0,newId=null;
+    const limits=setupCardLimits({getGroupId});let limitReady=false;
     const status=$('wallet-message'), pane=$('wallet-content');
     const payDialog=$('invoice-dialog'),transferDialog=$('transfer-dialog');
     const say=(s,bad=false)=>{status.textContent=s;status.style.color=bad?'var(--danger)':'var(--success)';};
@@ -41,6 +43,7 @@ export function setupWallets({getGroupId,getRole,onChange}) {
         $('wallet-install-msg').hidden=enabled;
     };
     function reset(){
+        limits.reset();limitReady=false;$('card-limit-fields').hidden=true;$('card-alert-percent').disabled=true;$('card-limit').disabled=true;
         version++;cardEpoch++;cardRequest++;cards=[];cardsReady=false;config=null;dirty=false;payment=null;transferId=null;newId=null;
         $('card-config').reset();$('card-list').replaceChildren();$('card-select').replaceChildren();$('trx-card').replaceChildren();$('card-migration-msg').hidden=true;
         setAvailable(false);status.textContent='';
@@ -57,6 +60,7 @@ export function setupWallets({getGroupId,getRole,onChange}) {
         newId=config?null:crypto.randomUUID();
         $('card-bank').value=config?.bank_name||'';$('card-name').value=config?.card_name||'';
         $('card-close').value=config?.closing_day??'';$('card-due').value=config?.due_day??'';$('card-active').checked=config?.active??true;
+        $('card-limit').value=config?.credit_limit??'';$('card-alert-percent').value=config?.alert_percent??80;
         dirty=false;
     }
     function renderCards(){
@@ -86,7 +90,12 @@ export function setupWallets({getGroupId,getRole,onChange}) {
             if(!missing(error))throw error;
             cardsReady=false;cards=[];$('card-migration-msg').hidden=false;$('card-config').hidden=true;$('trx-card').replaceChildren(new Option('Instale a Fase 19',''));$('card-list').replaceChildren();return;
         }
-        cardsReady=true;cards=data||[];$('card-migration-msg').hidden=true;renderCards();
+        cardsReady=true;cards=data||[];$('card-migration-msg').hidden=true;
+        const probe=await supabase.from('credit_cards').select('credit_limit,alert_percent').eq('financial_group_id',group).limit(0);
+        if(epoch!==cardEpoch||request!==cardRequest||group!==getGroupId())return;
+        limitReady=!probe.error;
+        $('card-limit-fields').hidden=!limitReady;$('card-limit').disabled=!limitReady;$('card-alert-percent').disabled=!limitReady;
+        renderCards();
     }
     function renderInvoices(rows,moves,group){
         const list=$('invoice-list');list.replaceChildren();
@@ -149,7 +158,7 @@ export function setupWallets({getGroupId,getRole,onChange}) {
             if(v!==version||group!==getGroupId())return;
             setAvailable(moves!==null);
             if(moves===null)return;
-                        const [rows]=await Promise.all([fetchTransactions(group,range),refreshCards(group)]);
+            const [rows]=await Promise.all([fetchTransactions(group,range),refreshCards(group),limits.refresh()]);
             if(v!==version||group!==getGroupId())return;
             $('card-config-note').textContent='Cada cartão tem um ciclo próprio. Alterações valem para novas compras; vencimentos anteriores são preservados.';
             renderInvoices(rows,moves,group);renderMoves(moves,group);
@@ -171,7 +180,12 @@ export function setupWallets({getGroupId,getRole,onChange}) {
         const group=getGroupId();if(!group||!cardsReady||getRole()!=='admin')return;
         if(!confirm('Salvar cartão? As compras existentes mantêm seus vencimentos.'))return;
         const id=config?.id||newId||crypto.randomUUID();
-        await rpc('phase19_save_card',{p_group:group,p_id:id,p_revision:config?.revision??null,p_bank:$('card-bank').value,p_name:$('card-name').value,p_close:Number($('card-close').value),p_due:Number($('card-due').value),p_active:$('card-active').checked});
+        const args={p_group:group,p_id:id,p_revision:config?.revision??null,p_bank:$('card-bank').value,p_name:$('card-name').value,p_close:Number($('card-close').value),p_due:Number($('card-due').value),p_active:$('card-active').checked};
+        if(limitReady){
+            const raw=$('card-limit').value,limit=raw===''?null:Number(raw),alert=Number($('card-alert-percent').value);
+            if((limit!==null&&(!Number.isFinite(limit)||limit<=0||limit>1000000000))||!Number.isInteger(alert)||alert<1||alert>100)throw Error('Informe limite positivo ou vazio e alerta de 1 a 100%.');
+            await rpc('phase24_save_card',{...args,p_limit:limit,p_alert:alert});
+        }else await rpc('phase19_save_card',args);
         dirty=false;
         if(group!==getGroupId())return;
         dirty=false;say('Configuração salva.');await onChange();await refresh();
