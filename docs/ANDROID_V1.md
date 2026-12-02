@@ -25,3 +25,7 @@ Gere chave de assinatura de produção dedicada no Android Studio, guarde keysto
 Não há .env, chave de banco, token, JavaScript bridge ou WebView customizada no APK. URL inicial fixa em HTTPS; navegador gerencia sessões e downloads. Manifesto próprio não solicita contatos, localização, SMS, câmera ou armazenamento. Dependências podem incluir permissões de suporte: conferir manifesto mesclado no build. Segurança financeira depende do servidor e RLS/RPCs. Sessão pode ser compartilhada com navegador; logout e proteção do dispositivo são importantes.
 
 Testar login, logout, tema, teclado, navegação voltar, duas famílias, PDF/CSV, seleção de comprovante e abertura do link temporário, Telegram, recuperação e convite, falta de conexão, retorno do segundo plano. Sem push nativo ou modo financeiro offline nesta beta. Compilação e teste físico só após confirmação. Nenhum SQL adicional é necessário.
+
+## Android 02 — validação de compilação
+
+O workflow é acionado por pushes na branch Android, sem filtro de caminhos. Antes de compilar, verifica padrões de segredos; depois verifica assinatura, SHA-256, pacote beta e API mínima. O arquivo apk-info.txt lista metadados e permissões do APK efetivamente gerado. O relatório lint é separado. Nenhuma alteração na main, frontend ou Supabase.

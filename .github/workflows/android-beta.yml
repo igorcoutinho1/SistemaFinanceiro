@@ -2,9 +2,6 @@ name: Android Beta - APK
 on:
   push:
     branches: [feature/android-v1]
-    paths:
-      - 'android/**'
-      - '.github/workflows/android-beta.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +18,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Verificar arquivos sensíveis
+        run: python3 scripts/check_secrets.py
       - name: Instalar SDK
         run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - name: Compilar e validar
@@ -33,6 +32,19 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.0.0-beta.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.0.0-beta.apk > dist/assinatura.txt
           (cd dist && sha256sum Financeiro-PRO-1.0.0-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.0.0-beta.apk > dist/apk-info.txt
+          grep -F "package: name='br.com.financeiropro.app.beta'" dist/apk-info.txt
+          grep -F "sdkVersion:'26'" dist/apk-info.txt
+          echo '### APK Beta compilado e assinatura verificada' >> "$GITHUB_STEP_SUMMARY"
+          cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Relatório lint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-Lint
+          path: android/app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: Financeiro-PRO-Android-Beta
