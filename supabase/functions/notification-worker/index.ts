@@ -12,10 +12,14 @@ async function telegram(chat:string,text:string){
  const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text}),redirect:"error",signal:AbortSignal.timeout(5000)});
  const j=await r.json();return r.ok&&j.ok===true;
 }
-async function email(to:string,title:string){
- if(!apiKey||!sender||!to)return false;
- const r=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":apiKey,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({sender:{name:senderName,email:sender},to:[{email:to}],subject:"Financeiro PRO — "+title,textContent:title+"\n\n"+detail}),redirect:"error",signal:AbortSignal.timeout(5000)});
- return r.ok;
+async function email(to: string, title: string) {
+ if (!apiKey || !sender || !to) {console.error("BREVO_CONFIG_INCOMPLETA");return false;}
+ try {
+  const r=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":apiKey,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({sender:{name:senderName,email:sender},to:[{email:to}],subject:"Financeiro PRO — "+title,textContent:title+"\n\n"+detail}),redirect:"error",signal:AbortSignal.timeout(10000)});
+  if(!r.ok){const data=await r.json().catch(()=>({}));console.error("BREVO_ERRO",{status:r.status,code:String(data.code||"desconhecido").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,60)});}
+  else console.info("BREVO_SUCESSO",r.status);
+  return r.ok;
+ }catch{console.error("BREVO_FALHA_CONEXAO");return false;}
 }
 Deno.serve(async req=>{
  if(req.method!=="POST")return new Response("Method not allowed",{status:405});

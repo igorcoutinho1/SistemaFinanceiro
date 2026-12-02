@@ -52,6 +52,7 @@
             <nav class="menu" id="main-menu" aria-label="Menu principal">
                 <button class="menu-item active" data-target="view-dashboard" aria-current="page">📊 Visão geral</button>
                 <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
+                <button class="menu-item" data-target="view-recurring">🔄 Despesas recorrentes</button>
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
                 <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
@@ -167,6 +168,39 @@
                     </div>
                     <p id="card-purchase-note" class="report-muted" hidden>Compra de cartão: informe a data da compra; o vencimento será calculado no servidor. O valor informado é o valor de cada parcela.</p>
                     <button id="btn-add-trx" class="btn primary" style="margin-top: 10px;">Gravar Lançamento</button>
+                </div>
+            </section>
+
+
+            <section id="view-recurring" class="app-view animate-fade-in" style="display:none">
+                <h1>Despesas recorrentes</h1>
+                <p class="report-muted">Contas que se repetem. Gere automaticamente os próximos 45 dias, mesmo com o ERP fechado, após ativar o agendamento. Não são parcelamentos.</p>
+                <p id="recurring-msg" class="msg" role="status"></p>
+                <div id="recurring-editor" class="card form-card" hidden>
+                    <h3 id="recurring-form-title">Nova despesa recorrente</h3>
+                    <p id="recurring-edit-note" class="report-muted" hidden>Para mudar a frequência ou as datas da agenda, encerre esta recorrência e crie outra. Por padrão, alterações valem somente para ocorrências ainda não geradas.</p>
+                    <form id="recurring-form">
+                        <div class="form-grid">
+                            <div class="input-group"><label for="recurring-title">Descrição</label><input id="recurring-title" required maxlength="160" placeholder="Ex.: Internet residencial"></div>
+                            <div class="input-group"><label for="recurring-category">Categoria</label><input id="recurring-category" required maxlength="100" list="category-list" placeholder="Ex.: Moradia"></div>
+                            <div class="input-group"><label for="recurring-amount">Valor por ocorrência (R$)</label><input id="recurring-amount" type="number" min="0.01" max="1000000000" step="0.01" required></div>
+                            <div class="input-group"><label for="recurring-wallet">Carteira</label><select id="recurring-wallet"><option>Conta Principal</option><option>Vale Alimentação</option></select></div>
+                            <div class="input-group"><label for="recurring-frequency">Frequência</label><select id="recurring-frequency"><option value="monthly">Mensal</option><option value="weekly">Semanal</option><option value="bimonthly">Bimestral</option><option value="quarterly">Trimestral</option><option value="semiannual">Semestral</option><option value="annual">Anual</option></select></div>
+                            <div class="input-group"><label for="recurring-first">Primeiro vencimento</label><input id="recurring-first" type="date" max="2100-12-31" required></div>
+                            <div class="input-group"><label for="recurring-end">Último dia da programação (opcional)</label><input id="recurring-end" type="date" max="2100-12-31"></div>
+                        </div>
+                        <div class="phase21-options">
+                            <label><input id="recurring-auto" type="checkbox"> Registrar baixa automática no vencimento (não realiza pagamento bancário)</label>
+                            <label id="recurring-update-row" hidden><input id="recurring-update" type="checkbox"> Atualizar também os pendentes já gerados com vencimento a partir de hoje</label>
+                        </div>
+                        <div class="phase21-actions"><button id="recurring-save" class="btn primary" type="submit">Cadastrar recorrência</button><button id="recurring-cancel" class="btn outline" type="button">Limpar / cancelar edição</button></div>
+                    </form>
+                </div>
+                <div class="card" style="margin-top:16px">
+                    <h3>Programações da família</h3>
+                    <p class="report-muted">Administradores gerenciam; integrantes consultam. Pausar não cancela despesas já geradas. Encerrar permite excluir pendentes futuros sem afetar pagos.</p>
+                    <ul id="recurring-list" class="expense-list"></ul>
+                    <div class="phase16-pager"><button id="recurring-prev" class="btn outline" type="button" disabled>Anterior</button><span id="recurring-page">Página 1</span><button id="recurring-next" class="btn outline" type="button" disabled>Próxima</button></div>
                 </div>
             </section>
 
@@ -310,7 +344,7 @@
                 </div>
                 <div class="card">
                     <h3>Histórico de auditoria</h3>
-                    <div class="input-group"><label for="audit-filter">Módulo</label><select id="audit-filter"><option value="all">Todos</option><option value="transactions">Lançamentos</option><option value="credit_cards">Cartões</option><option value="wallet_movements">Carteiras</option><option value="savings_goals">Caixinhas</option><option value="savings_movements">Movimentos de caixinhas</option><option value="category_budgets">Metas por categoria</option><option value="memberships">Integrantes</option><option value="family_invites">Convites</option></select></div>
+                    <div class="input-group"><label for="audit-filter">Módulo</label><select id="audit-filter"><option value="all">Todos</option><option value="transactions">Lançamentos</option><option value="recurring_expenses">Despesas recorrentes</option><option value="credit_cards">Cartões</option><option value="wallet_movements">Carteiras</option><option value="savings_goals">Caixinhas</option><option value="savings_movements">Movimentos de caixinhas</option><option value="category_budgets">Metas por categoria</option><option value="memberships">Integrantes</option><option value="family_invites">Convites</option></select></div>
                     <p id="audit-message" class="report-muted" role="status"></p><ul id="audit-list" class="expense-list"></ul>
                     <div class="phase16-pager"><button id="audit-prev" type="button" class="btn outline" disabled>Anterior</button><span id="audit-page">Página 1</span><button id="audit-next" type="button" class="btn outline" disabled>Próxima</button></div>
                 </div>

@@ -7,6 +7,7 @@ import { setupGoals, fetchGoalDeltas, applyGoalDeltas } from './goals.js';
 import { setupPlanning } from './planning.js';
 import { setupAdmin } from './admin.js';
 import { setupNotifications } from './notifications.js';
+import { setupRecurring } from './recurring.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
 
@@ -70,6 +71,7 @@ const planning=setupPlanning({getGroupId:()=>currentGroupId,getUserId:()=>curren
 }});
 const adminModule=setupAdmin({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole});
 const notifications=setupNotifications({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
+const recurring=setupRecurring({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -111,7 +113,7 @@ function resetFamilyContext() {
     historyModule.reset();
     goalsModule.reset();
     planning.reset();
-    adminModule.reset();adminModule.applyRole();notifications.reset();
+    adminModule.reset();adminModule.applyRole();notifications.reset();recurring.reset();
     if(document.querySelector('.menu-item[data-target="view-admin"]').classList.contains('active'))document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
@@ -139,6 +141,7 @@ menuItems.forEach(item => {
         if (currentGroupId && target === 'view-history') void historyModule.refreshIfVisible();
         if (currentGroupId && target === 'view-goals') void goalsModule.refresh();
         if (currentGroupId && target === 'view-admin' && currentUserRole==='admin') void adminModule.refresh();
+        if (currentGroupId && target === 'view-recurring') void recurring.refresh();
         if (currentGroupId && target === 'view-notifications') void notifications.refresh();
         if (currentGroupId && target === 'view-settings') void notifications.loadSettings();
         if (currentGroupId && target === 'view-dashboard') familySync.schedule();
@@ -333,7 +336,9 @@ async function initDashboard(user) {
     await notifications.loadSettings();
     await notifications.refresh();
     if (!stillCurrent()) return;
-    familySync.start(currentGroupId, wallets.isAvailable(), goalsModule.isAvailable(),wallets.cardsAvailable(),notifications.isAvailable());
+    await recurring.refresh();
+    if (!stillCurrent()) return;
+    familySync.start(currentGroupId, wallets.isAvailable(), goalsModule.isAvailable(),wallets.cardsAvailable(),notifications.isAvailable(),recurring.isAvailable());
 }
 
 async function loadBudgets() {
@@ -593,7 +598,7 @@ function renderTransactionsList() {
 
         return `<li class="expense-item ${typeClass} ${statusClass} animate-fade-in">
             <div class="item-info">
-                <div class="item-header"><strong>${escapeHtml(t.title)} ${installText}</strong> ${statusBadge} ${autoDebitBadge} ${receiptHtml}</div>
+                <div class="item-header"><strong>${escapeHtml(t.title)} ${installText}</strong> ${statusBadge} ${t.recurrence_id?'<span class="badge badge-auto">🔄 Recorrente</span>':''} ${autoDebitBadge} ${receiptHtml}</div>
                 <div class="item-meta"><span>📅 ${dateStr}</span><span>📂 ${escapeHtml(t.category_name)}</span><span>💼 ${escapeHtml(t.wallet_name)}</span>${t.card_id?`<span>💳 ${escapeHtml(wallets.cardLabel(t.card_id))}</span>`:''}${authorTag}</div>
             </div>
             <div class="item-value"><div class="${colorClass}">${sign} R$ ${Number(t.amount).toFixed(2)}</div></div>
@@ -620,6 +625,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
             await goalsModule.refreshIfVisible();
             await adminModule.refreshIfVisible();
             await notifications.refresh();
+            await recurring.refreshIfVisible();
         }
     });
     dashboardQueue = job;
@@ -683,7 +689,7 @@ async function loadTransactionsInternal(group,user,month,automate) {
 
     for (const t of data) {
         if (!stillCurrent()) return;
-        if (!t.card_reference_date && t.status === 'pending' && t.auto_debit && t.due_date <= todayStr) {
+        if (!t.recurrence_id && !t.card_reference_date && t.status === 'pending' && t.auto_debit && t.due_date <= todayStr) {
             const { error: autoError } = await supabase.from('transactions').update({ status: 'paid' }).eq('id', t.id).eq('financial_group_id',group).eq('status','pending');
             if (autoError) throw autoError;
             needsRefresh = true;

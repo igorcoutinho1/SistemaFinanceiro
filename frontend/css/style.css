@@ -347,3 +347,16 @@ input:disabled,select:disabled{background:var(--surface);opacity:.8}
 .phase20-item p{margin:5px 0}
 .phase20-item .btn{width:auto}
 .phase20-unread{border-left:4px solid var(--primary);background:var(--accent-soft)}
+
+/* Fase 21: reutiliza tokens da interface e estados financeiros. */
+.phase21-options{display:grid;gap:10px;margin:16px 0}
+.phase21-options label:not([hidden]){display:flex;align-items:center;gap:10px;min-height:44px}
+.phase21-options input{width:20px;height:20px;flex-shrink:0}
+.phase21-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.phase21-actions .btn{width:auto;flex:1 1 150px}
+.phase21-item{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.phase21-info{flex:1 1 220px;min-width:0}
+.phase21-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.phase21-item p{margin:6px 0}
+.phase21-item>.phase21-actions{flex:1 1 100%}
+@media(max-width:600px){.phase21-actions .btn{flex-basis:100%}}
