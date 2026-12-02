@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js';
 import { setAmountTone } from './presentation.js';
+import { canDelete } from './family-analysis-model.js';
 const $=id=>document.getElementById(id);
 const brl=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const cents=n=>{const c=Math.round(Number(n)*100);if(!Number.isSafeInteger(c))throw Error('Valor inválido');return c;};
@@ -77,12 +78,12 @@ export function setupPlanning({getGroupId,getUserId,getRole,onChange,onOpenMonth
     label.append(node('span',r.title+' · '+(r.installment_info||'Único')+' · '+dateBR(r.due_date)+' · '+brl(r.amount)+' · '+(r.status==='paid'?'Pago':'Pendente')));
     li.append(label);$('delete-series-list').append(li);
    }
-   $('delete-series-msg').textContent=mode==='legacy'?'Compras antigas podem ter descrições iguais. Marque somente as parcelas que reconhece; nenhuma foi pré-selecionada.':rows.length?'Confira a lista antes de confirmar.':'Nenhuma parcela disponível.';
+   $('delete-series-msg').textContent=mode==='legacy'?'Compras antigas podem ter descrições iguais. Marque somente as parcelas que reconhece; nenhuma foi pré-selecionada.':rows.length?(getRole()==='member'?'Confira os lançamentos próprios permitidos. Parcelas protegidas ficam de fora.':'Confira a lista antes de confirmar.'):'Nenhuma parcela disponível.';
    selectionSummary();
   }catch(e){if(valid(c)&&active===c&&v===deleteSeq)$('delete-series-msg').textContent=errorText(e);}
  }
  function openDelete(t){
-  if(busy||!t||getRole()!=='admin'||!getGroupId())return;
+  if(busy||!canDelete(t,getRole(),getUserId())||!getGroupId())return;
   if(!available){alert('Execute a migração SQL da Fase 18 e recarregue.');return;}
   close();active={...current(),id:String(t.id)};
   $('delete-series-title').textContent=t.title+' · '+(t.installment_info||'Lançamento único');
@@ -98,7 +99,7 @@ export function setupPlanning({getGroupId,getUserId,getRole,onChange,onOpenMonth
  dialog.addEventListener('cancel',e=>{e.preventDefault();if(!busy)close();});
  $('delete-series-form').addEventListener('submit',async e=>{
   e.preventDefault();const c=active,items=selected(),mode=$('delete-series-mode').value;
-  if(busy||!valid(c)||!items.length||getRole()!=='admin')return;
+  if(busy||!valid(c)||!items.length||items.some(t=>!canDelete(t,getRole(),getUserId())))return;
   if(!confirm('Excluir permanentemente '+items.length+' lançamento(s)?'+(items.some(r=>r.status==='paid')?' Esta operação altera saldos de registros pagos.':'')))return;
   busy=true;$('delete-series-mode').disabled=true;selectionSummary();
   try{

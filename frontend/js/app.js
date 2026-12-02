@@ -10,6 +10,8 @@ import { setupNotifications } from './notifications.js';
 import { setupRecurring } from './recurring.js';
 import { setupIntelligence } from './intelligence.js';
 import { setupCalendar } from './calendar.js';
+import { setupFamilyAnalysis } from './family-analysis.js';
+import { canDelete } from './family-analysis-model.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
 
@@ -54,7 +56,7 @@ let authGeneration = 0;
 let authInitializing = false;
 const reports = setupReports({ getGroupId: () => currentGroupId, getMonth: () => ui.filterMonth.value });
 const wallets = setupWallets({getGroupId:()=>currentGroupId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
-const historyModule=setupHistory({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,getCardLabel:id=>wallets.cardLabel(id),onChange:()=>loadTransactions({automate:false,strict:true}),onOpenMonth:date=>{
+const historyModule=setupHistory({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,getCardLabel:id=>wallets.cardLabel(id),onDelete:t=>planning.openDelete(t),onChange:()=>loadTransactions({automate:false,strict:true}),onOpenMonth:date=>{
     if(!date)return;
     ui.filterMonth.value=date.slice(0,7);
     document.querySelector('.status-filter-btn[data-status="all"]').click();
@@ -86,6 +88,7 @@ const calendar=setupCalendar({getGroupId:()=>currentGroupId,getUserId:()=>curren
     document.getElementById('wallet-month').value=month;
     document.querySelector('.menu-item[data-target="view-wallets"]').click();
 }});
+const familyAnalysis=setupFamilyAnalysis({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -127,7 +130,7 @@ function resetFamilyContext() {
     historyModule.reset();
     goalsModule.reset();
     planning.reset();
-    adminModule.reset();adminModule.applyRole();notifications.reset();recurring.reset();intelligence.reset();calendar.reset();setEntryMode('single');
+    adminModule.reset();adminModule.applyRole();notifications.reset();recurring.reset();intelligence.reset();calendar.reset();familyAnalysis.reset();setEntryMode('single');
     if(document.querySelector('.menu-item[data-target="view-admin"]').classList.contains('active'))document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
@@ -157,6 +160,7 @@ menuItems.forEach(item => {
         if (currentGroupId && target === 'view-admin' && currentUserRole==='admin') void adminModule.refresh();
         if (currentGroupId && target === 'view-transactions' && entryMode==='recurring') void recurring.refresh();
         if (currentGroupId && target === 'view-calendar') void calendar.refresh();
+        if (currentGroupId && target === 'view-family-analysis') void familyAnalysis.refresh();
         if (currentGroupId && target === 'view-intelligence') void intelligence.refresh();
         if (currentGroupId && target === 'view-notifications') void notifications.refresh();
         if (currentGroupId && target === 'view-settings') void notifications.loadSettings();
@@ -610,12 +614,12 @@ function renderTransactionsList() {
         const receiptHtml = receiptUrl ? `<a href="${escapeHtml(receiptUrl)}" target="_blank" rel="noopener noreferrer" class="receipt-link">📎 Ver Recibo</a>` : '';
         const authorTag = t.created_by_name ? `<span class="author-tag">👤 ${escapeHtml(t.created_by_name)}</span>` : '';
         const managedCard=Boolean(t.card_reference_date);
-        const deleteBtnHtml = isAdmin && !(managedCard && t.status==='paid') ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
+        const deleteBtnHtml = canDelete(t,currentUserRole,currentUserId) ? `<button class="btn-icon btn-delete" data-id="${t.id}" title="Excluir" style="font-size: 16px;">🗑️</button>` : '';
 
         return `<li class="expense-item ${typeClass} ${statusClass} animate-fade-in">
             <div class="item-info">
                 <div class="item-header"><strong>${escapeHtml(t.title)} ${installText}</strong> ${statusBadge} ${t.recurrence_id?'<span class="badge badge-auto">🔄 Recorrente</span>':''} ${autoDebitBadge} ${receiptHtml}</div>
-                <div class="item-meta"><span>📅 ${dateStr}</span><span>📂 ${escapeHtml(t.category_name)}</span><span>💼 ${escapeHtml(t.wallet_name)}</span>${t.card_id?`<span>💳 ${escapeHtml(wallets.cardLabel(t.card_id))}</span>`:''}${authorTag}</div>
+                <div class="item-meta"><span>📅 ${dateStr}</span><span>📂 ${escapeHtml(t.category_name)}</span><span>💼 ${escapeHtml(t.wallet_name)}</span>${t.card_id?`<span>💳 ${escapeHtml(wallets.cardLabel(t.card_id))}</span>`:''}${authorTag}${currentUserRole==='member'&&t.created_by===currentUserId&&t.admin_delete_locked===true?'<span class="badge badge-auto" title="Protegido contra exclusão por membro">🔒 Protegido</span>':''}</div>
             </div>
             <div class="item-value"><div class="${colorClass}">${sign} R$ ${Number(t.amount).toFixed(2)}</div></div>
             <div class="actions-cell">
@@ -644,6 +648,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
             await recurring.refreshIfVisible();
             await intelligence.refreshIfVisible();
             await calendar.refreshIfVisible();
+            await familyAnalysis.refreshIfVisible();
         }
     });
     dashboardQueue = job;
@@ -948,7 +953,7 @@ ui.transactionsList.addEventListener('click', async (e) => {
         await loadTransactions();
     }
 
-    if (btn.classList.contains('btn-delete') && currentUserRole === 'admin') {
+    if (btn.classList.contains('btn-delete')) {
         planning.openDelete(currentMonthTransactions.find(t=>String(t.id)===id));
     }
 });

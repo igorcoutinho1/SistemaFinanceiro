@@ -54,6 +54,7 @@
                 <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
                 <button class="menu-item" data-target="view-calendar">📅 Calendário financeiro</button>
                 <button class="menu-item" data-target="view-intelligence">💡 Inteligência financeira</button>
+                <button class="menu-item" data-target="view-family-analysis">👥 Planejamento familiar</button>
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
                 <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
@@ -244,6 +245,20 @@
                 </div>
             </section>
 
+
+            <section id="view-family-analysis" class="app-view animate-fade-in" style="display:none">
+                <h1>Planejamento individual e familiar</h1>
+                <p class="report-muted">Comparativo por quem cadastrou cada lançamento, não por quem efetivamente pagou ou recebeu. Dados compartilhados apenas com integrantes autorizados. Sem saldo bancário individual.</p>
+                <div class="card phase26-block">
+                    <div class="phase26-controls"><div class="input-group"><label for="fam26-month">Mês / ano de referência</label><input id="fam26-month" type="month" min="2000-01" max="2100-12"></div><div class="input-group"><label for="fam26-period">Período</label><select id="fam26-period"><option value="month">Mensal</option><option value="year">Anual (ano selecionado)</option></select></div><button id="fam26-refresh" class="btn outline" type="button">Atualizar</button></div>
+                    <p id="fam26-message" class="report-muted" role="status" aria-live="polite"></p>
+                </div>
+                <div id="fam26-content" hidden>
+                    <div class="card phase26-block"><h3>Consolidado da família</h3><div id="fam26-summary" class="phase26-metrics"></div><p class="report-muted">Balanço = receitas menos despesas liquidadas. Projeção acrescenta pendências já registradas; não inclui saldo anterior, transferências ou caixinhas. Valores por vencimento e status atual.</p></div>
+                    <div class="card phase26-block"><h3>Participação por integrante</h3><p class="report-muted">Registros sem autor ou de pessoas que não estão mais vinculadas aparecem separadamente. Percentuais calculados sobre o total da família, inclusive esses registros.</p><div id="fam26-list" class="phase26-grid"></div></div>
+                </div>
+            </section>
+
             <section id="view-intelligence" class="app-view animate-fade-in" style="display:none">
                 <div class="header-actions phase23-header"><h1>Inteligência financeira</h1><div class="phase23-controls"><div class="input-group"><label for="intel-month">Mês de referência</label><input id="intel-month" type="month" min="2020-01"></div><button id="intel-refresh" class="btn outline" type="button">Atualizar análise</button></div></div>
                 <p class="report-muted">Análise por regras transparentes, sem IA externa. Valores por vencimento, não pela data efetiva de pagamento. Não consulta bancos.</p><p id="intel-msg" role="status" aria-live="polite"></p>
@@ -425,6 +440,8 @@
                 <div class="card">
                     <h3>Histórico de auditoria</h3>
                     <div class="input-group"><label for="audit-filter">Módulo</label><select id="audit-filter"><option value="all">Todos</option><option value="transactions">Lançamentos</option><option value="recurring_expenses">Despesas recorrentes</option><option value="credit_cards">Cartões</option><option value="wallet_movements">Carteiras</option><option value="savings_goals">Caixinhas</option><option value="savings_movements">Movimentos de caixinhas</option><option value="category_budgets">Metas por categoria</option><option value="memberships">Integrantes</option><option value="family_invites">Convites</option></select></div>
+                    <div class="input-group"><label for="audit-operation">Operação</label><select id="audit-operation"><option value="all">Todas</option><option value="INSERT">Inclusões</option><option value="UPDATE">Alterações</option><option value="DELETE">Exclusões</option></select></div>
+                    <div class="phase26-audit-legend"><span class="phase26-audit-tag" data-operation="INSERT">Inclusão</span><span class="phase26-audit-tag" data-operation="UPDATE">Alteração</span><span class="phase26-audit-tag" data-operation="DELETE">Exclusão</span></div>
                     <p id="audit-message" class="report-muted" role="status"></p><ul id="audit-list" class="expense-list"></ul>
                     <div class="phase16-pager"><button id="audit-prev" type="button" class="btn outline" disabled>Anterior</button><span id="audit-page">Página 1</span><button id="audit-next" type="button" class="btn outline" disabled>Próxima</button></div>
                 </div>

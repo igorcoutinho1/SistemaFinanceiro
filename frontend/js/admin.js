@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
-const labels={transactions:'Lançamentos',memberships:'Integrantes',family_invites:'Convites',category_budgets:'Metas por categoria',card_settings:'Cartão antigo',credit_cards:'Cartões',wallet_movements:'Carteiras',savings_goals:'Caixinhas',savings_movements:'Movimentações de caixinhas'};
+const labels={recurring_expenses:'Despesas recorrentes',transactions:'Lançamentos',memberships:'Integrantes',family_invites:'Convites',category_budgets:'Metas por categoria',card_settings:'Cartão antigo',credit_cards:'Cartões',wallet_movements:'Carteiras',savings_goals:'Caixinhas',savings_movements:'Movimentações de caixinhas'};
 const actions={INSERT:'Criou',UPDATE:'Atualizou',DELETE:'Excluiu'};
 const fmt=v=>{try{return new Date(v).toLocaleString('pt-BR');}catch{return String(v||'');}};
 function describe(r){
@@ -17,7 +17,7 @@ export function setupAdmin({getGroupId,getUserId,getRole}){
  const current=()=>({group:getGroupId(),user:getUserId(),epoch});
  const valid=c=>c.group&&c.group===getGroupId()&&c.user===getUserId()&&c.epoch===epoch&&getRole()==='admin';
  function pager(){$('audit-prev').disabled=page===0;$('audit-next').disabled=!more;$('audit-page').textContent='Página '+(page+1);}
- function reset(){epoch++;seq++;page=0;more=false;$('audit-list').replaceChildren();$('audit-message').textContent='';$('backup-message').textContent='';$('audit-filter').value='all';pager();}
+ function reset(){epoch++;seq++;page=0;more=false;$('audit-list').replaceChildren();$('audit-message').textContent='';$('backup-message').textContent='';$('audit-filter').value='all';$('audit-operation').value='all';pager();}
  function applyRole(){$('menu-admin').hidden=getRole()!=='admin';}
  async function refresh(){
   const c=current(),v=++seq;if(!valid(c))return;
@@ -25,11 +25,14 @@ export function setupAdmin({getGroupId,getUserId,getRole}){
   try{
    let q=supabase.from('audit_log').select('*').eq('financial_group_id',c.group);
    const f=$('audit-filter').value;if(f!=='all')q=q.eq('table_name',f);
+   const op=$('audit-operation').value;if(op!=='all')q=q.eq('operation',op);
    const {data,error}=await q.order('created_at',{ascending:false}).order('id',{ascending:false}).range(page*50,page*50+50);
    if(error)throw error;if(!valid(c)||v!==seq)return;
    more=data.length>50;const list=$('audit-list');list.replaceChildren();
    for(const r of data.slice(0,50)){
-    const item=node('li','','phase19-audit-row'),d=node('div');
+    const item=node('li','','phase19-audit-row phase26-audit-row'),d=node('div');
+    item.dataset.operation=r.operation;
+    const tag=node('span',({INSERT:'Inclusão',UPDATE:'Alteração',DELETE:'Exclusão'})[r.operation]||r.operation,'phase26-audit-tag');tag.dataset.operation=r.operation;d.append(tag);
     const info=r.new_data||r.old_data||{};
     d.append(node('strong',describe(r)+' · '+(labels[r.table_name]||r.table_name)),node('p',[info.title||info.card_name||info.category_name||info.member_label||'',r.actor_label||(r.actor_id===c.user?'Você':r.actor_id?'Usuário '+String(r.actor_id).slice(0,8):'Sistema/SQL'),fmt(r.created_at)].filter(Boolean).join(' · '),'report-muted'));
     const details=node('details');details.append(node('summary','Ver alterações'));
@@ -42,7 +45,7 @@ export function setupAdmin({getGroupId,getUserId,getRole}){
    $('audit-message').textContent='Auditoria disponível a partir da instalação da Fase 19.';pager();
   }catch(e){if(valid(c)&&v===seq){$('audit-list').replaceChildren();$('audit-message').textContent=['PGRST205','42P01'].includes(e.code)?'Execute o SQL da Fase 19.':e.message||'Erro ao consultar auditoria.';more=false;pager();}}
  }
- $('audit-filter').addEventListener('change',()=>{page=0;void refresh();});
+ for(const id of ['audit-filter','audit-operation'])$(id).addEventListener('change',()=>{page=0;void refresh();});
  $('audit-prev').addEventListener('click',()=>{if(page>0){page--;void refresh();}});
  $('audit-next').addEventListener('click',()=>{if(more){page++;more=false;pager();void refresh();}});
  $('backup-download').addEventListener('click',async()=>{

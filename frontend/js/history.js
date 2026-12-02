@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { canDelete } from './family-analysis-model.js';
 
 const $=id=>document.getElementById(id);
 const brl=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -19,7 +20,7 @@ export function parseSearchAmount(value){
 const node=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt??'';if(cls)e.className=cls;return e;};
 const button=(txt,fn)=>{const b=node('button',txt,'btn outline');b.type='button';b.addEventListener('click',fn);return b;};
 const autoIncome=t=>t.type==='income'&&(/^(Salário Automático - |VA Automático - )/.test(t.title||'')||['Salário Mensal Automático','VA Automático'].includes(t.title));
-export function setupHistory({getGroupId,getUserId,getRole,getCardLabel,onChange,onOpenMonth}){
+export function setupHistory({getGroupId,getUserId,getRole,getCardLabel,onDelete,onChange,onOpenMonth}){
     let generation=0,context=0,page=0,hasMore=false,criteria=null,active=null,writing=false;
     const edit=$('edit-dialog'),receipt=$('history-receipt-dialog');
     const current=()=>({group:getGroupId(),user:getUserId(),context});
@@ -54,6 +55,7 @@ export function setupHistory({getGroupId,getUserId,getRole,getCardLabel,onChange
                 const actions=node('div','','phase16-actions');
                 actions.append(button('Ver mês',()=>{if(valid(c))onOpenMonth(t.due_date);}));
                 if(canEdit(t))actions.append(button('Editar',()=>{if(valid(c))openEdit(t);}));
+                if(canDelete(t,getRole(),getUserId()))actions.append(button('Excluir',()=>{if(valid(c))onDelete(t);}));
                 if(canReceipt(t))actions.append(button(t.receipt_url?'Trocar comprovante':'Anexar comprovante',()=>{if(valid(c))openReceipt(t);}));
                 const url=safeReceiptUrl(t.receipt_url);
                 if(url){const a=node('a','Ver comprovante','receipt-link');a.href=url;a.target='_blank';a.rel='noopener noreferrer';actions.append(a);}

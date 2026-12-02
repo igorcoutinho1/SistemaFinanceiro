@@ -431,3 +431,29 @@ input:disabled,select:disabled{background:var(--surface);opacity:.8}
 .phase25-invoice-details ul{padding-left:20px;line-height:1.6}
 @media(max-width:760px){.phase25-day,.phase25-empty{min-height:65px}.phase25-day-amounts{display:none}.phase25-grid{gap:3px}.phase25-day{padding:4px;gap:3px}.phase25-marks{font-size:10px;gap:3px}.phase25-count{font-size:9px}.phase25-weekday{font-size:10px}}
 @media(max-width:380px){.phase25-day,.phase25-empty{min-height:60px}.phase25-day{padding:3px}.phase25-heading>.btn{width:100%}.phase25-day-top strong{font-size:12px}}
+
+/* Fase 26: planejamento familiar e auditoria por operação, tokens claro/escuro. */
+.phase26-block{margin-bottom:16px}
+.phase26-controls,.phase26-metrics,.phase26-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;align-items:end}
+.phase26-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:stretch}
+.phase26-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));margin:12px 0}
+.phase26-controls .input-group{margin:0;min-width:0}
+.phase26-metric{border:1px solid var(--border);background:var(--surface);border-radius:9px;padding:10px;display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.phase26-metric span{font-size:12px;color:var(--muted)}
+.phase26-metric strong{font-size:clamp(14px,2vw,18px);font-variant-numeric:tabular-nums}
+.phase26-person{border:1px solid var(--border);border-radius:12px;padding:14px;min-width:0;overflow-wrap:anywhere}
+.phase26-person h3{margin:0 0 4px}
+.phase26-share{margin:12px 0;font-size:13px}
+.phase26-track{height:9px;background:var(--border);border-radius:8px;overflow:hidden;margin-top:6px}
+.phase26-fill{height:100%;border-radius:8px}
+.phase26-green{background:var(--success)}.phase26-red{background:var(--danger)}
+.phase26-audit-legend{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.phase26-audit-tag{display:inline-block;font-weight:700;font-size:12px;padding:4px 9px;border-radius:6px;border:1px solid currentColor;margin:0 8px 6px 0}
+.phase26-audit-row{border-left:4px solid var(--border);padding:12px 10px;margin:8px 0;background:var(--surface);border-radius:6px}
+.phase26-audit-row[data-operation="INSERT"]{border-left-color:var(--success)}
+.phase26-audit-row[data-operation="UPDATE"]{border-left-color:var(--primary)}
+.phase26-audit-row[data-operation="DELETE"]{border-left-color:var(--danger)}
+.phase26-audit-tag[data-operation="INSERT"]{color:var(--success)}
+.phase26-audit-tag[data-operation="UPDATE"]{color:var(--primary)}
+.phase26-audit-tag[data-operation="DELETE"]{color:var(--danger)}
+#fam26-content[hidden]{display:none!important}
