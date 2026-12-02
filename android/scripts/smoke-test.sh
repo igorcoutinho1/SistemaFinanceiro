@@ -1,34 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=br.com.financeiropro.app.beta
-component="$pkg/br.com.financeiropro.app.MainActivity"
+pkg=br.com.financeiropro.app.nativebeta
 mkdir -p startup-diagnostics
-cleanup() {
-  adb logcat -d -s FinanceiroPRO:I AndroidRuntime:E > startup-diagnostics/launcher.log 2>&1 || true
-  adb shell dumpsys activity activities > startup-diagnostics/activities.txt 2>&1 || true
-}
-trap cleanup EXIT
+trap 'adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log 2>&1 || true; adb shell svc wifi enable || true; adb shell svc data enable || true' EXIT
 test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36
-adb install -r dist/Financeiro-PRO-1.0.2-beta.apk
+adb install -r dist/Financeiro-PRO-1.1.0-beta.apk
 adb shell input keyevent 82
 adb logcat -c
-adb shell am start -W -n "$component" | tee startup-diagnostics/start.txt
+adb shell svc wifi disable
+adb shell svc data disable
+adb shell am start -W -n "$pkg/br.com.financeiropro.app.MainActivity" | tee startup-diagnostics/start.txt
 grep -q 'Status: ok' startup-diagnostics/start.txt
-sleep 10
-adb shell pidof "$pkg" | tee startup-diagnostics/pid.txt
-test -s startup-diagnostics/pid.txt
-adb logcat -d -s FinanceiroPRO:I AndroidRuntime:E > startup-diagnostics/launcher.log
-grep -F 'Native launcher ready' startup-diagnostics/launcher.log
-grep -E 'Custom Tabs handoff requested|Browser handoff requested' startup-diagnostics/launcher.log
-if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then
-  echo 'App crashed' >&2; exit 1
-fi
-adb shell dumpsys activity activities > startup-diagnostics/activities.txt
-# A successful handoff is not proof the login page rendered. Return to the native Activity explicitly
-# and assert it remains available, without requesting another automatic handoff.
-adb shell am start -W -n "$component" | tee startup-diagnostics/reopen.txt
-sleep 2
-adb shell pidof "$pkg" >/dev/null
-adb logcat -d -s FinanceiroPRO:I AndroidRuntime:E > startup-diagnostics/launcher.log
+sleep 4
+adb shell pidof "$pkg"
+adb shell uiautomator dump /sdcard/native-ui.xml
+adb pull /sdcard/native-ui.xml startup-diagnostics/native-ui.xml
+grep -F 'Entrar' startup-diagnostics/native-ui.xml
+grep -F 'Financeiro PRO' startup-diagnostics/native-ui.xml
+adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log
 if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then exit 1; fi
-echo 'PASS: Android 16 native launcher and browser handoff; no app crash observed.'
+echo 'PASS: native login screen launches without network on API 36. No real account tested.'

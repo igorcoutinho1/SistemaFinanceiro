@@ -4,16 +4,21 @@ plugins {
 android {
     namespace 'br.com.financeiropro.app'
     compileSdk 36
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'br.com.financeiropro.app'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '1.0.2'
+        def webConfig = rootProject.file('../frontend/js/supabase.js').text
+        def publicKey = (webConfig =~ /const supabaseKey\s*=\s*['"](sb_publishable_[A-Za-z0-9_-]+)['"]/)
+        if (!publicKey.find()) throw new GradleException('Chave publicável Supabase ausente ou inválida')
+        buildConfigField 'String', 'SUPABASE_PUBLIC_KEY', '"' + publicKey.group(1) + '"'
+        versionCode 4
+        versionName '1.1.0'
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.beta'
+            applicationIdSuffix '.nativebeta'
             versionNameSuffix '-beta'
         }
         release {
@@ -26,5 +31,5 @@ android {
     }
 }
 dependencies {
-    implementation 'androidx.browser:browser:1.8.0'
+
 }

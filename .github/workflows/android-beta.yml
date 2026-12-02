@@ -1,7 +1,7 @@
-name: Android Beta - APK
+name: Android Nativo - Beta
 on:
   push:
-    branches: [feature/android-v1]
+    branches: [feature/android-native-offline]
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,16 +39,17 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.0.2-beta.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.0.2-beta.apk > dist/assinatura.txt
-          (cd dist && sha256sum Financeiro-PRO-1.0.2-beta.apk > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.0.2-beta.apk > dist/apk-info.txt
-          grep -F "package: name='br.com.financeiropro.app.beta'" dist/apk-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.1.0-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.1.0-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-1.1.0-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.1.0-beta.apk > dist/apk-info.txt
+          grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
-          grep -F "versionName='1.0.2-beta'" dist/apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.0.2-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F "versionName='1.1.0-beta'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.1.0-beta.apk AndroidManifest.xml > dist/manifest-info.txt
           grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
           if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
+          grep -F 'android.permission.INTERNET' dist/manifest-info.txt
           echo '### APK Beta compilado e assinatura verificada' >> "$GITHUB_STEP_SUMMARY"
           cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Habilitar aceleracao KVM
@@ -84,8 +85,8 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
-          name: Financeiro-PRO-Android-Beta
-          path: dist/Financeiro-PRO-1.0.2-beta.apk
+          name: Financeiro-PRO-Android-Nativo-Beta
+          path: dist/Financeiro-PRO-1.1.0-beta.apk
           if-no-files-found: error
           retention-days: 30
       - name: Relatorios tecnicos separados

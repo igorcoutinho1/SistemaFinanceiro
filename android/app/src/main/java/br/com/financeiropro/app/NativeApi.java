@@ -1,0 +1,113 @@
+package br.com.financeiropro.app;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.UUID;
+import javax.net.ssl.HttpsURLConnection;
+
+/** Only fixed Supabase HTTPS host; user access token, never a privileged key. */
+final class NativeApi {
+    private static final String HOST = "https://bwohtlstxxbbinfqbjjm.supabase.co";
+    static final long OFFLINE_LIMIT = 24L * 60 * 60 * 1000;
+    static final class HttpFailure extends Exception {
+        final int status;
+        HttpFailure(int status) { super("HTTP "+status); this.status=status; }
+    }
+    static final class MembershipFailure extends Exception {}
+    static String uuid(String value) { return UUID.fromString(value).toString(); }
+    private String request(String path, String token, JSONObject body) throws Exception {
+        HttpsURLConnection c = (HttpsURLConnection)new URL(HOST+path).openConnection();
+        try {
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(12000); c.setReadTimeout(15000);
+            c.setRequestProperty("apikey",BuildConfig.SUPABASE_PUBLIC_KEY);
+            c.setRequestProperty("Accept","application/json");
+            if (token != null) c.setRequestProperty("Authorization","Bearer "+token);
+            if (body != null) {
+                c.setRequestMethod("POST"); c.setDoOutput(true);
+                c.setRequestProperty("Content-Type","application/json");
+                byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);
+                c.setFixedLengthStreamingMode(bytes.length);
+                try(OutputStream out=c.getOutputStream()){out.write(bytes);}
+            }
+            int code=c.getResponseCode();
+            if(code<200||code>=300) throw new HttpFailure(code);
+            try(InputStream in=c.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] buf=new byte[8192]; int n;
+                while((n=in.read(buf))!=-1){if(out.size()+n>4*1024*1024)throw new java.io.IOException("Response limit");out.write(buf,0,n);}
+                return new String(out.toByteArray(),StandardCharsets.UTF_8);
+            }
+        } finally {c.disconnect();}
+    }
+    JSONObject login(String email,String password) throws Exception {
+        JSONObject session = new JSONObject(request("/auth/v1/token?grant_type=password",null,new JSONObject().put("email",email).put("password",password)));
+        JSONObject state=new JSONObject().put("user",uuid(session.getJSONObject("user").getString("id")))
+            .put("validated",0).put("rows",new JSONArray());
+        updateSession(state,session); return state;
+    }
+    private void updateSession(JSONObject state,JSONObject session) throws Exception {
+        if(!state.getString("user").equals(uuid(session.getJSONObject("user").getString("id"))))throw new MembershipFailure();
+        state.put("access",session.getString("access_token")).put("refresh",session.getString("refresh_token"))
+            .put("expires",System.currentTimeMillis()+Math.max(0,session.getLong("expires_in"))*1000L);
+    }
+    void refreshIfNeeded(JSONObject state,NativeStore store) throws Exception {
+        if(state.getLong("expires")>System.currentTimeMillis()+60000)return;
+        JSONObject session;
+        try {
+            session=new JSONObject(request("/auth/v1/token?grant_type=refresh_token",null,new JSONObject().put("refresh_token",state.getString("refresh"))));
+        } catch(HttpFailure e){if(e.status==400||e.status==401||e.status==403)throw new MembershipFailure();throw e;}
+        updateSession(state,session);
+        // Persist rotated refresh token before requesting financial data.
+        store.write(state);
+    }
+    void synchronize(JSONObject state,NativeStore store) throws Exception {
+        refreshIfNeeded(state,store);
+        String token=state.getString("access"),user=uuid(state.getString("user"));
+        JSONObject member=membership(token,user);
+        String group=uuid(member.getString("financial_group_id"));
+        if(state.has("group")&&!group.equals(state.getString("group")))throw new MembershipFailure();
+        LocalDate start=LocalDate.now(ZoneId.of("America/Sao_Paulo")).withDayOfMonth(1);
+        JSONArray rows=new JSONArray();
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(int offset=0;;offset+=200){
+            JSONArray page=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,type,status,due_date,amount,title,category_name,wallet_name"
+                +"&financial_group_id=eq."+group+"&due_date=gte."+start+"&due_date=lt."+start.plusMonths(1)
+                +"&order=due_date.asc,id.asc&limit=200&offset="+offset,token,null));
+            for(int i=0;i<page.length();i++){
+                JSONObject row=page.getJSONObject(i);
+                if(!group.equals(uuid(row.getString("financial_group_id")))||!seen.add(row.getString("id")))throw new java.io.IOException("Inconsistent snapshot");
+                rows.put(row);
+            }
+            if(page.length()<200)break;
+            if(offset>=4800)throw new java.io.IOException("Snapshot limit");
+        }
+        // Revalidate membership after pagination before saving or displaying.
+        JSONObject end=membership(token,user);
+        if(!group.equals(uuid(end.getString("financial_group_id"))))throw new MembershipFailure();
+        state.put("group",group).put("label",end.optString("member_label","Integrante"))
+            .put("month",start.toString()).put("rows",rows).put("validated",System.currentTimeMillis());
+        store.write(state);
+    }
+    private JSONObject membership(String token,String user) throws Exception {
+        JSONArray memberships=new JSONArray(request("/rest/v1/memberships?select=user_id,financial_group_id,role,member_label&user_id=eq."+user,token,null));
+        if(memberships.length()!=1)throw new MembershipFailure();
+        JSONObject m=memberships.getJSONObject(0);
+        if(!user.equals(uuid(m.getString("user_id")))||!("admin".equals(m.getString("role"))||"member".equals(m.getString("role"))))throw new MembershipFailure();
+        return m;
+    }
+    static boolean offlineAllowed(JSONObject state,long now){
+        if(state==null||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;
+        long last=state.optLong("validated",0);
+        return last>0&&now>=last&&now-last<=OFFLINE_LIMIT;
+    }
+    void logout(JSONObject state) throws Exception {
+        if(state!=null)request("/auth/v1/logout?scope=local",state.getString("access"),new JSONObject());
+    }
+}
