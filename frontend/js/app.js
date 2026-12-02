@@ -9,6 +9,7 @@ import { setupAdmin } from './admin.js';
 import { setupNotifications } from './notifications.js';
 import { setupRecurring } from './recurring.js';
 import { setupIntelligence } from './intelligence.js';
+import { setupCalendar } from './calendar.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 /* FASE 14 */
 
@@ -74,6 +75,17 @@ const adminModule=setupAdmin({getGroupId:()=>currentGroupId,getUserId:()=>curren
 const notifications=setupNotifications({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
 const recurring=setupRecurring({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,getRole:()=>currentUserRole,onChange:()=>loadTransactions({automate:false,strict:true})});
 const intelligence=setupIntelligence({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId});
+const calendar=setupCalendar({getGroupId:()=>currentGroupId,getUserId:()=>currentUserId,onOpenMonth:date=>{
+    if(!date)return;
+    ui.filterMonth.value=date.slice(0,7);
+    document.querySelector('.status-filter-btn[data-status="all"]').click();
+    ui.filterWallet.value='all';ui.filterWallet.dispatchEvent(new Event('change'));
+    document.querySelector('.menu-item[data-target="view-dashboard"]').click();
+    void loadTransactions({automate:false});
+},onOpenInvoices:month=>{
+    document.getElementById('wallet-month').value=month;
+    document.querySelector('.menu-item[data-target="view-wallets"]').click();
+}});
 const familySync = createFamilySync({
     onStatus: value => { document.getElementById('family-sync-status').textContent = value; },
     onRefresh: async group => {
@@ -115,7 +127,7 @@ function resetFamilyContext() {
     historyModule.reset();
     goalsModule.reset();
     planning.reset();
-    adminModule.reset();adminModule.applyRole();notifications.reset();recurring.reset();intelligence.reset();setEntryMode('single');
+    adminModule.reset();adminModule.applyRole();notifications.reset();recurring.reset();intelligence.reset();calendar.reset();setEntryMode('single');
     if(document.querySelector('.menu-item[data-target="view-admin"]').classList.contains('active'))document.querySelector('.menu-item[data-target="view-dashboard"]').click();
     document.getElementById('goal-dashboard-note').hidden=true;
     document.getElementById('wallet-migration-note').hidden=true;
@@ -144,6 +156,7 @@ menuItems.forEach(item => {
         if (currentGroupId && target === 'view-goals') void goalsModule.refresh();
         if (currentGroupId && target === 'view-admin' && currentUserRole==='admin') void adminModule.refresh();
         if (currentGroupId && target === 'view-transactions' && entryMode==='recurring') void recurring.refresh();
+        if (currentGroupId && target === 'view-calendar') void calendar.refresh();
         if (currentGroupId && target === 'view-intelligence') void intelligence.refresh();
         if (currentGroupId && target === 'view-notifications') void notifications.refresh();
         if (currentGroupId && target === 'view-settings') void notifications.loadSettings();
@@ -630,6 +643,7 @@ function loadTransactions({ automate = true, strict = false } = {}) {
             await notifications.refresh();
             await recurring.refreshIfVisible();
             await intelligence.refreshIfVisible();
+            await calendar.refreshIfVisible();
         }
     });
     dashboardQueue = job;

@@ -52,6 +52,7 @@
             <nav class="menu" id="main-menu" aria-label="Menu principal">
                 <button class="menu-item active" data-target="view-dashboard" aria-current="page">📊 Visão geral</button>
                 <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
+                <button class="menu-item" data-target="view-calendar">📅 Calendário financeiro</button>
                 <button class="menu-item" data-target="view-intelligence">💡 Inteligência financeira</button>
                 <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
                 <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
@@ -204,6 +205,42 @@
                     <ul id="recurring-list" class="expense-list"></ul>
                     <div class="phase16-pager"><button id="recurring-prev" class="btn outline" type="button" disabled>Anterior</button><span id="recurring-page">Página 1</span><button id="recurring-next" class="btn outline" type="button" disabled>Próxima</button></div>
                 </div>
+                </div>
+            </section>
+
+
+            <section id="view-calendar" class="app-view animate-fade-in" style="display:none">
+                <h1>Calendário financeiro</h1>
+                <p class="report-muted">Organize receitas, despesas e faturas pelo vencimento. Somente lançamentos registrados no ERP; sem previsão de ocorrências ainda não geradas ou movimentações internas.</p>
+                <div class="card phase25-block">
+                    <div class="phase25-controls">
+                        <div class="input-group"><label for="cal-month">Mês de referência</label><input id="cal-month" type="month" min="2000-01" max="2100-12"></div>
+                        <div class="input-group"><label for="cal-kind">Tipo</label><select id="cal-kind"><option value="all">Todos</option><option value="income">Receitas</option><option value="expense">Despesas sem fatura gerenciada</option><option value="invoice">Faturas de cartão</option></select></div>
+                        <div class="input-group"><label for="cal-status">Situação</label><select id="cal-status"><option value="all">Todos</option><option value="pending">Pendentes</option><option value="paid">Liquidados</option><option value="overdue">Despesas em atraso</option></select></div>
+                        <button type="button" class="btn outline" id="cal-refresh">Atualizar</button>
+                    </div>
+                    <p id="cal-message" class="report-muted" role="status" aria-live="polite"></p>
+                </div>
+                <div id="cal-content" hidden>
+                    <p class="report-muted">Totais do mês conforme os filtros. Atrasados são parte dos pendentes, não um valor adicional. Balanço liquidado não inclui saldo anterior.</p>
+                    <div class="summary-cards">
+                        <div class="summary-card"><h4>Receitas recebidas</h4><h2 id="cal-paid-income">—</h2></div>
+                        <div class="summary-card"><h4>Receitas pendentes</h4><h2 id="cal-pending-income">—</h2></div>
+                        <div class="summary-card"><h4>Despesas pagas</h4><h2 id="cal-paid-expense">—</h2></div>
+                        <div class="summary-card"><h4>Despesas pendentes</h4><h2 id="cal-pending-expense">—</h2></div>
+                        <div class="summary-card"><h4>Despesas em atraso</h4><h2 id="cal-overdue">—</h2></div>
+                        <div class="summary-card"><h4>Balanço liquidado</h4><h2 id="cal-net">—</h2></div>
+                    </div>
+                    <div class="card phase25-block">
+                        <div class="phase25-heading"><h3 id="cal-title"></h3><div class="phase25-nav"><button id="cal-prev" type="button" class="btn outline" aria-label="Mês anterior">←</button><button id="cal-today" type="button" class="btn outline">Hoje</button><button id="cal-next" type="button" class="btn outline" aria-label="Próximo mês">→</button></div></div>
+                        <div class="phase25-legend"><span class="phase25-income">R Receita</span><span class="phase25-expense">D Despesa</span><span class="phase25-expense">F Fatura</span><span class="phase25-expense">! Atraso</span><span class="report-muted">Número no canto = eventos agrupados</span></div>
+                        <div id="cal-grid" class="phase25-grid" role="group" aria-label="Dias do mês"></div>
+                        <p class="report-muted">Selecione um dia para consultar os detalhes. Faturas agrupadas por cartão e vencimento, sem somar a movimentação de pagamento. Filtros aplicados às compras individuais.</p>
+                    </div>
+                    <div class="card phase25-block">
+                        <div class="phase25-heading"><h3 id="cal-day-heading"></h3><button id="cal-open-month" class="btn outline" type="button">Abrir lançamentos do mês</button></div>
+                        <div id="cal-detail"></div>
+                    </div>
                 </div>
             </section>
 
