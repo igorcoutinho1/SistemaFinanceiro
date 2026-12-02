@@ -15,19 +15,25 @@
     <div id="auth-container" class="auth-wrapper">
         <div id="login-view" class="auth-box animate-fade-in">
             <div class="auth-appearance"><button type="button" class="theme-toggle" data-theme-toggle aria-label="Alternar tema">Tema escuro</button></div>
+            <div class="login-mark" aria-hidden="true"><svg viewBox="0 0 72 72" width="72" height="72"><rect x="2" y="2" width="68" height="68" rx="18" fill="var(--primary)"/><g fill="white"><rect class="login-bar" x="16" y="39" width="10" height="16" rx="3"/><rect class="login-bar" x="31" y="29" width="10" height="26" rx="3"/><rect class="login-bar" x="46" y="18" width="10" height="37" rx="3"/></g></svg></div>
             <h2>Financeiro PRO</h2>
-            <p id="auth-subtitle" class="subtitle">Bem-vindo de volta!</p>
+            <p id="auth-subtitle" class="subtitle">Organize suas finanças, juntos.</p>
+            <div id="login-progress" class="login-progress" hidden role="status" aria-live="polite">
+                <div class="login-spinner" aria-hidden="true"></div>
+                <strong id="login-progress-title">Autenticando…</strong>
+                <p id="login-progress-detail" class="report-muted">Verificando sua sessão com segurança.</p>
+            </div>
             <form id="login-form">
-                <div class="input-group"><label>E-mail</label><input type="email" id="login-email" required></div>
-                <div class="input-group"><label>Senha</label><input type="password" id="login-password" required></div>
+                <div class="input-group"><label>E-mail</label><input type="email" id="login-email" autocomplete="username" required></div>
+                <div class="input-group"><label>Senha</label><input type="password" id="login-password" autocomplete="current-password" required></div>
                 <div style="text-align: right; margin-top: -10px; margin-bottom: 15px;"><a href="#" id="show-forgot" style="font-size: 12px; color: var(--primary); font-weight: bold; text-decoration: none;">Esqueceu a senha?</a></div>
-                <button type="submit" class="btn primary">Entrar</button>
+                <button type="submit" id="login-submit" class="btn primary">Entrar</button>
                 <p class="toggle-auth">Não tem conta? <a href="#" id="show-register">Cadastre-se</a></p>
             </form>
             <form id="register-form" style="display: none;">
                 <div class="input-group"><label>Nome Completo</label><input type="text" id="reg-name" required></div>
                 <div class="input-group"><label>E-mail</label><input type="email" id="reg-email" required></div>
-                <div class="input-group"><label>Senha</label><input type="password" id="reg-password" minlength="6" required></div>
+                <div class="input-group"><label>Senha</label><input type="password" id="reg-password" autocomplete="new-password" minlength="8" required></div>
                 <button type="submit" class="btn primary">Criar Conta</button>
                 <p class="toggle-auth">Já tem conta? <a href="#" id="show-login-from-reg">Faça Login</a></p>
             </form>
@@ -36,7 +42,7 @@
                 <button type="submit" class="btn primary">Enviar Link</button>
                 <p class="toggle-auth"><a href="#" id="show-login-from-forgot">Voltar</a></p>
             </form>
-            <p id="auth-msg" class="msg"></p>
+            <p id="auth-msg" class="msg" role="status" aria-live="polite"></p>
         </div>
     </div>
 

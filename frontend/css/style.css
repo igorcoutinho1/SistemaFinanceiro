@@ -478,3 +478,20 @@ input:disabled,select:disabled{background:var(--surface);opacity:.8}
 .phase30-version{font-size:11px;color:var(--muted);margin:4px 0 8px}
 button.receipt-link{background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--primary);padding:5px 8px;font:inherit;font-size:12px;cursor:pointer;max-width:100%;white-space:normal}
 @media(max-width:600px){button.receipt-link{min-height:44px}}
+
+/* V1.0 RC2 — animação exclusiva da autenticação, sem efeito no Realtime. */
+.auth-wrapper{position:relative;background:radial-gradient(ellipse at 15% 10%,color-mix(in srgb,var(--primary) 11%,transparent),transparent 56%),var(--bg)}
+.login-mark{display:flex;justify-content:center;margin:0 auto 14px}
+.login-mark svg{animation:login-mark-in .55s ease-out both}
+.login-bar{transform-box:fill-box;transform-origin:bottom;animation:login-bars .65s cubic-bezier(.2,.8,.2,1) both}
+.login-bar:nth-child(2){animation-delay:.09s}.login-bar:nth-child(3){animation-delay:.18s}
+@keyframes login-mark-in{from{opacity:0;transform:translateY(7px) scale(.95)}to{opacity:1;transform:none}}
+@keyframes login-bars{from{transform:scaleY(.08)}to{transform:scaleY(1)}}
+.auth-box[data-loading="true"] form{display:none!important}
+.login-progress[hidden]{display:none!important}
+.login-progress{display:grid;justify-items:center;text-align:center;gap:12px;padding:20px 0 26px;min-height:154px}
+.login-spinner{height:40px;width:40px;border:3px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:login-spin .9s linear infinite}
+@keyframes login-spin{to{transform:rotate(360deg)}}
+.login-enter{animation:login-panel-in .28s ease-out both}
+@keyframes login-panel-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.login-mark svg,.login-bar,.login-spinner,.login-enter{animation:none!important}}

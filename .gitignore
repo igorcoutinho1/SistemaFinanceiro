@@ -18,3 +18,12 @@ build/
 .idea/
 mobile/android/
 mobile/ios/
+
+# Credenciais locais e artefatos de implantação
+*.pem
+*.key
+*.p12
+*.pfx
+.vercel/
+.envrc
+*.env

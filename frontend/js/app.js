@@ -211,6 +211,22 @@ document.getElementById('show-register').addEventListener('click', (e) => { e.pr
 });
 document.getElementById('show-forgot').addEventListener('click', (e) => { e.preventDefault(); hideAuthForms(); ui.forgotForm.style.display = 'block'; });
 
+let loginBusy=false;
+const authBox=document.getElementById('login-view'),progress=document.getElementById('login-progress'),loginSubmit=document.getElementById('login-submit');
+function loginStage(stage){
+    const busy=stage!=='idle';
+    loginBusy=busy;authBox.dataset.loading=String(busy);
+    progress.hidden=!busy;loginSubmit.disabled=busy;
+    if(busy){
+        document.getElementById('login-progress-title').textContent=stage==='auth'?'Autenticando…':'Preparando seu painel…';
+        document.getElementById('login-progress-detail').textContent=stage==='auth'?'Verificando sua sessão com segurança.':'Carregando seu vínculo familiar e os dados autorizados.';
+        ui.authMsg.textContent='';
+    }
+}
+function showLogin(){
+    loginStage('idle');hideAuthForms();ui.loginForm.style.display='block';
+    document.getElementById('login-password').value='';
+}
 // Não executar consultas Supabase dentro do callback síncrono de Auth.
 supabase.auth.onAuthStateChange((event, session) => {
     if (!session) {
@@ -219,6 +235,7 @@ supabase.auth.onAuthStateChange((event, session) => {
         resetFamilyContext();
         currentUserId = null;
         userMetadata = {};
+        if(event!=='INITIAL_SESSION'||!loginBusy)showLogin();
         ui.authContainer.style.display = 'flex';
         ui.appLayout.style.display = 'none';
         return;
@@ -239,6 +256,7 @@ supabase.auth.onAuthStateChange((event, session) => {
     ui.setVaDay.value = userMetadata.va_day || '';
     const generation = authGeneration;
     authInitializing = true;
+    loginStage('loading');
     ui.authContainer.style.display = 'flex';
     ui.appLayout.style.display = 'none';
     setTimeout(async () => {
@@ -246,13 +264,20 @@ supabase.auth.onAuthStateChange((event, session) => {
         try {
             await initDashboard(user);
             if (generation !== authGeneration || !currentGroupId) return;
+            loginStage('idle');
+            document.getElementById('login-password').value='';
             ui.authContainer.style.display = 'none';
             ui.appLayout.style.display = 'flex';
+            ui.appLayout.classList.remove('login-enter');
+            void ui.appLayout.offsetWidth;
+            ui.appLayout.classList.add('login-enter');
         } catch (e) {
             if (generation !== authGeneration) return;
             resetFamilyContext();
             ui.authMsg.style.color = 'var(--danger)';
-            ui.authMsg.textContent = 'Erro ao carregar grupo: ' + (e.message || e);
+            showLogin();
+            ui.authMsg.style.color='var(--danger)';
+            ui.authMsg.textContent = 'Não foi possível carregar sua família. Confira a conexão e tente novamente.';
         } finally {
             if (generation === authGeneration) authInitializing = false;
         }
@@ -260,14 +285,19 @@ supabase.auth.onAuthStateChange((event, session) => {
 });
 
 ui.loginForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    ui.authMsg.style.color = 'var(--text)';
-    ui.authMsg.textContent = 'Entrando...';
-    const { error } = await supabase.auth.signInWithPassword({
-        email: document.getElementById('login-email').value,
-        password: document.getElementById('login-password').value
-    });
-    if (error) { ui.authMsg.style.color = 'var(--danger)'; ui.authMsg.textContent = 'Erro: Credenciais inválidas.'; }
+    e.preventDefault();if(loginBusy)return;
+    const email=document.getElementById('login-email').value.trim(),password=document.getElementById('login-password').value;
+    loginStage('auth');
+    try{
+        const {data,error}=await supabase.auth.signInWithPassword({email,password});
+        if(error||!data?.session)throw Error('Login não concluído');
+        // O evento SIGNED_IN controla o carregamento e a transição.
+    }catch{
+        if(!authInitializing&&!currentGroupId){
+            loginStage('idle');ui.authMsg.style.color='var(--danger)';
+            ui.authMsg.textContent='Não foi possível entrar. Confira seu e-mail, senha e conexão.';
+        }
+    }
 });
 
 ui.registerForm.addEventListener('submit', async (e) => {
@@ -292,8 +322,8 @@ ui.forgotForm.addEventListener('submit', async (e) => {
         document.getElementById('forgot-email').value,
         { redirectTo: `${window.location.origin}/success.html` }
     );
-    if (error) { ui.authMsg.style.color = 'var(--danger)'; ui.authMsg.textContent = 'Erro: ' + error.message; }
-    else { ui.authMsg.style.color = 'var(--success)'; ui.authMsg.textContent = 'Link de recuperação enviado para o seu e-mail!'; }
+    if (error) { ui.authMsg.style.color = 'var(--danger)'; ui.authMsg.textContent = 'Não foi possível solicitar a recuperação. Tente novamente.'; }
+    else { ui.authMsg.style.color = 'var(--success)'; ui.authMsg.textContent = 'Se o e-mail estiver cadastrado, você receberá as instruções de recuperação.'; }
 });
 
 document.getElementById('btn-logout').addEventListener('click', () => {
@@ -335,21 +365,9 @@ async function initDashboard(user) {
     const generation = authGeneration;
     const stillCurrent = () => generation === authGeneration && currentUserId === user.id;
     const displayName = (user.user_metadata && user.user_metadata.full_name) || user.email;
-    let { data, error } = await supabase.from('memberships').select('financial_group_id, role, member_label').eq('user_id', user.id).maybeSingle();
+    const {data,error}=await supabase.rpc('phase31_bootstrap',{p_label:displayName});
     if (!stillCurrent()) return;
-    if (error) throw error; // falha de leitura não significa que não existe vínculo
-    if (!data) {
-        const newGroupId = crypto.randomUUID();
-        const created = await supabase.from('memberships')
-            .insert([{ user_id: user.id, financial_group_id: newGroupId, role: 'admin', member_label: displayName }])
-            .select('financial_group_id, role, member_label').single();
-        if (!stillCurrent()) return;
-        if (created.error) throw created.error;
-        data = created.data;
-    } else if (!data.member_label) {
-        // Nome de exibição é opcional; não bloquear login nem alterar o RLS.
-        data.member_label = displayName;
-    }
+    if(error)throw error;
     if (!stillCurrent()) return;
     if (!data?.financial_group_id || !['admin','member'].includes(data.role)) throw new Error('Vínculo ou permissão inválida.');
     currentGroupId = data.financial_group_id;
