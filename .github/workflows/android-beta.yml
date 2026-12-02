@@ -32,6 +32,11 @@ jobs:
           sdkmanager "platforms;android-36" "build-tools;35.0.0"
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Testar modelo financeiro nativo
+        run: |
+          mkdir -p /tmp/native-finance-tests
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeFinance.java android/tests/NativeFinanceTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeFinanceTest
       - name: Compilar e validar
         working-directory: android
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
@@ -39,14 +44,14 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.1.0-beta.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.1.0-beta.apk > dist/assinatura.txt
-          (cd dist && sha256sum Financeiro-PRO-1.1.0-beta.apk > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.1.0-beta.apk > dist/apk-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.1.1-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.1.1-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-1.1.1-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.1.1-beta.apk > dist/apk-info.txt
           grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
-          grep -F "versionName='1.1.0-beta'" dist/apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.1.0-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F "versionName='1.1.1-beta'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.1.1-beta.apk AndroidManifest.xml > dist/manifest-info.txt
           grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
           if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
           grep -F 'android.permission.INTERNET' dist/manifest-info.txt
@@ -86,7 +91,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Financeiro-PRO-Android-Nativo-Beta
-          path: dist/Financeiro-PRO-1.1.0-beta.apk
+          path: dist/Financeiro-PRO-1.1.1-beta.apk
           if-no-files-found: error
           retention-days: 30
       - name: Relatorios tecnicos separados

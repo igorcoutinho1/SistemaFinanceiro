@@ -3,9 +3,7 @@ package br.com.financeiropro.app;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
@@ -13,14 +11,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
 import org.json.*;
-import java.math.BigDecimal;
-import java.text.NumberFormat;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -38,9 +32,14 @@ public final class MainActivity extends Activity {
     private Button action,logout;
     private EditText email,password;
     private int fg,bg,muted;
+    private NativeUi dashboard;
     private final Runnable tick=new Runnable(){public void run(){
         if(!foreground)return;
         boolean now=network();
+        if(unlocked&&state!=null){
+            if(!deviceSecure()){if(dashboard!=null)dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");handler.postDelayed(this,5000);return;}
+            if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&dashboard!=null)dashboard.hideData("Acesso offline expirado. Conecte-se para validar sua família.");
+        }
         if(unlocked&&state!=null&&!busy){
             if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&!now)showDashboard("Acesso offline expirado. Conecte-se para validar sua família.");
             else if(now&&(!onlineLast||System.currentTimeMillis()-lastAttempt>=60000))sync();
@@ -66,13 +65,15 @@ public final class MainActivity extends Activity {
     }
     private boolean deviceSecure(){return ((KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isDeviceSecure();}
     private void screen(String subtitle){
-        boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        dashboard=null;
+        boolean dark=NativeUi.isDark(this);
         fg=Color.parseColor(dark?"#F1F5F9":"#172033");bg=Color.parseColor(dark?"#101827":"#F4F5F7");muted=Color.parseColor(dark?"#B8C3D5":"#526078");
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
         scroll.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
         layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(20),dp(24),dp(20),dp(24));
         scroll.addView(layout,new ScrollView.LayoutParams(-1,-2));setContentView(scroll);scroll.requestApplyInsets();
-        label(layout,"Financeiro PRO",28,fg);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_financeiro);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(64),dp(64));lp.bottomMargin=dp(12);layout.addView(logo,lp);
+        TextView brand=label(layout,"Financeiro PRO",28,fg);brand.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);
         label(layout,subtitle,15,muted);
         status=label(layout,"",14,muted);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         action=null;logout=null;email=null;password=null;
@@ -81,13 +82,13 @@ public final class MainActivity extends Activity {
         TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);v.setPadding(0,dp(7),0,dp(7));parent.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;
     }
     private Button button(String text,Runnable run){
-        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(50));b.setOnClickListener(v->run.run());layout.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;
+        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(52));b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#1D4ED8")));b.setTextColor(Color.WHITE);b.setOnClickListener(v->run.run());layout.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;
     }
     private EditText field(String hint,int type){
         EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setTextColor(fg);e.setHintTextColor(muted);e.setSaveEnabled(false);layout.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;
     }
     private void showLogin(String message){
-        unlocked=false;screen("Android nativo • Beta 1.1.0");status.setText(message);
+        unlocked=false;screen("Sua vida financeira, em um só lugar • Beta 1.1.1");status.setText(message);
         email=field("E-mail",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         password=field("Senha",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
@@ -128,7 +129,7 @@ public final class MainActivity extends Activity {
         if(busy||!unlocked||state==null)return;
         if(!deviceSecure()){confirmLogout();return;}
         if(!network()){showDashboard("Sem internet • última sincronização");return;}
-        lastAttempt=System.currentTimeMillis();setBusy(true);if(status!=null)status.setText("Sincronizando…");
+        lastAttempt=System.currentTimeMillis();setBusy(true);if(dashboard!=null)dashboard.setStatus("Sincronizando…");else if(status!=null)status.setText("Sincronizando…");
         JSONObject current=state;
         worker.execute(()->{
             try{
@@ -147,40 +148,28 @@ public final class MainActivity extends Activity {
         });
     }
     private void showDashboard(String message){
-        screen("Visão mensal • somente consulta");status.setText(message);
-        if(state!=null&&NativeApi.offlineAllowed(state,System.currentTimeMillis())){
-            label(layout,"Família • "+state.optString("label","Integrante"),20,fg);
-            label(layout,"Mês: "+state.optString("month","").substring(0,7)+"  |  Última atualização: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(state.optLong("validated"))),13,muted);
-            JSONArray rows=state.optJSONArray("rows");
-            BigDecimal in=BigDecimal.ZERO,out=BigDecimal.ZERO,pending=BigDecimal.ZERO;
-            for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;BigDecimal a=amount(r);if("paid".equals(r.optString("status"))){if("income".equals(r.optString("type")))in=in.add(a);else if("expense".equals(r.optString("type")))out=out.add(a);}else if("expense".equals(r.optString("type")))pending=pending.add(a);}
-            label(layout,"Receitas recebidas: "+money(in),18,Color.parseColor("#15803D"));
-            label(layout,"Despesas pagas: "+money(out),18,Color.parseColor("#DC2626"));
-            label(layout,"Despesas pendentes: "+money(pending),16,fg);
-            label(layout,"Resultado do mês: "+money(in.subtract(out)),18,fg);
-            label(layout,"Lançamentos ("+rows.length()+")",20,fg);
-            for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;
-                label(layout,r.optString("title","Lançamento")+" • "+money(amount(r)),16,fg);
-                label(layout,r.optString("due_date")+" | "+r.optString("category_name")+" | "+r.optString("wallet_name")+" | "+("paid".equals(r.optString("status"))?"Liquidado":"Pendente"),13,muted);
-            }
-        }else label(layout,"Dados indisponíveis. É necessário validar a sessão online.",16,fg);
-        action=button("Sincronizar agora",()->sync());logout=button("Sair e apagar dados locais",()->confirmLogout());
-        label(layout,"Beta de consulta. Não representa saldo de carteira. Lançamentos offline serão implementados na próxima etapa.",13,muted);
+        if(dashboard==null){
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout);
+            action=null;logout=null;email=null;password=null;status=null;
+        }
+        dashboard.update(state,message,busy);
     }
-    private BigDecimal amount(JSONObject row){try{return new BigDecimal(row.getString("amount"));}catch(Exception e){return BigDecimal.ZERO;}}
-    private String money(BigDecimal a){return NumberFormat.getCurrencyInstance(new Locale("pt","BR")).format(a);}
+    @Override public void onBackPressed(){
+        if(dashboard!=null&&dashboard.goHome())return;
+        super.onBackPressed();
+    }
     private void confirmLogout(){
         if(busy)return;
         new AlertDialog.Builder(this).setTitle("Sair do aplicativo?").setMessage("A cópia local será apagada. Os dados do servidor não serão excluídos.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Sair",(d,w)->{
                 JSONObject previous=state;setBusy(true);
                 worker.execute(()->{
-                    try{store.clear();}catch(Exception e){post(()->{setBusy(false);status.setText("Não foi possível apagar a cópia local. Tente novamente.");});return;}
+                    try{store.clear();}catch(Exception e){post(()->{setBusy(false);if(dashboard!=null)dashboard.setStatus("Não foi possível apagar a cópia local. Tente novamente.");else if(status!=null)status.setText("Não foi possível apagar a cópia local. Tente novamente.");});return;}
                     if(previous!=null&&network())try{api.logout(previous);}catch(Exception ignored){}
                     post(()->{state=null;unlocked=false;setBusy(false);showLogin("Sessão local encerrada.");});
                 });
             }).show();
     }
-    private void setBusy(boolean value){busy=value;if(action!=null)action.setEnabled(!value);if(logout!=null)logout.setEnabled(!value);}
+    private void setBusy(boolean value){busy=value;if(dashboard!=null)dashboard.setBusy(value);if(action!=null)action.setEnabled(!value);if(logout!=null)logout.setEnabled(!value);}
     private void post(Runnable r){handler.post(()->{if(!isFinishing()&&!isDestroyed())r.run();});}
 }

@@ -1,0 +1,224 @@
+package br.com.financeiropro.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.text.InputType;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+import org.json.*;
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.text.DateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/** Native shell: stable navigation, independent status updates and cached monthly views. */
+final class NativeUi {
+    private static final Locale BR=new Locale("pt","BR");
+    private static final String[] TABS={"Início","Lançamentos","Análises","Mais"};
+    private static final String[] FILTERS={"Todos","Receitas","Despesas","Liquidados","Pendentes"};
+    private final Activity a;
+    private final Runnable sync,logout;
+    private final NumberFormat currency=NumberFormat.getCurrencyInstance(BR);
+    private LinearLayout root,nav,body;
+    private TextView status,subtitle,refresh,count,empty;
+    private ScrollView scroll;
+    private ListView list;
+    private EntryAdapter adapter;
+    private AlertDialog detail;
+    private final LinearLayout[] navItems=new LinearLayout[4];
+    private final TextView[] navLabels=new TextView[4];
+    private final TabIcon[] icons=new TabIcon[4];
+    private int selected=0,filter=0,fg,bg,surface,muted,blue,green,red,line;
+    private boolean available,busy,dark;
+    private String query="",key="",message="",month="",member="";
+    private long validated;
+    private List<NativeFinance.Entry> rows=new ArrayList<>();
+    NativeUi(Activity activity,Runnable sync,Runnable logout){this.a=activity;this.sync=sync;this.logout=logout;buildShell();}
+    static boolean isDark(Context c){
+        int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
+        return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
+    }
+    private int dp(float n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
+    private int color(String s){return Color.parseColor(s);}
+    private void palette(){
+        dark=isDark(a);fg=color(dark?"#F1F5F9":"#172033");bg=color(dark?"#101827":"#F3F6FA");surface=color(dark?"#1C2738":"#FFFFFF");muted=color(dark?"#B6C2D4":"#526078");line=color(dark?"#334155":"#DFE6EF");
+        blue=color(dark?"#93C5FD":"#1D4ED8");green=color(dark?"#4ADE80":"#166534");red=color(dark?"#FCA5A5":"#B91C1C");
+    }
+    private GradientDrawable shape(int fill,int radius,boolean stroke){
+        GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(stroke)d.setStroke(dp(1),line);return d;
+    }
+    private void clickStyle(View v,int fill,int radius){v.setBackground(new RippleDrawable(ColorStateList.valueOf(color(dark?"#334155":"#DBEAFE")),shape(fill,radius,false),null));}
+    private LinearLayout column(){LinearLayout v=new LinearLayout(a);v.setOrientation(LinearLayout.VERTICAL);return v;}
+    private LinearLayout row(){LinearLayout v=new LinearLayout(a);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
+    private TextView text(String value,int size,int c,boolean bold){TextView v=new TextView(a);v.setText(value);v.setTextSize(size);v.setTextColor(c);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);v.setIncludeFontPadding(true);return v;}
+    private void add(LinearLayout p,View v,int margin){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(margin);p.addView(v,lp);}
+    private TextView label(LinearLayout p,String s,int size,int c,boolean bold,int margin){TextView v=text(s,size,c,bold);add(p,v,margin);return v;}
+    private void pad(View v,int n){v.setPadding(dp(n),dp(n),dp(n),dp(n));}
+    private LinearLayout card(LinearLayout parent,int fill){LinearLayout c=column();c.setBackground(shape(fill,18,fill==surface));pad(c,16);add(parent,c,12);return c;}
+    private TextView control(LinearLayout p,String title,Runnable action,boolean primary){
+        TextView v=text(title,15,primary?Color.WHITE:blue,true);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));pad(v,10);
+        clickStyle(v,primary?color("#1D4ED8"):surface,12);v.setOnClickListener(w->action.run());v.setFocusable(true);add(p,v,8);return v;
+    }
+    private void buildShell(){
+        palette();root=column();root.setBackgroundColor(bg);
+        root.setOnApplyWindowInsetsListener((v,i)->{
+            android.graphics.Insets safe;
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                safe=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+            }else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+            return i;
+        });
+        LinearLayout header=column();header.setBackgroundColor(surface);header.setPadding(dp(18),dp(12),dp(18),dp(10));add(root,header,0);
+        LinearLayout top=row();add(header,top,5);
+        LinearLayout brand=column();top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+        label(brand,"Financeiro PRO",22,fg,true,0);
+        subtitle=label(brand,"Visão familiar",13,muted,false,0);
+        refresh=text("↻",29,blue,true);refresh.setGravity(Gravity.CENTER);refresh.setContentDescription("Sincronizar agora");refresh.setFocusable(true);
+        clickStyle(refresh,surface,12);top.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(48)));refresh.setOnClickListener(v->sync.run());
+        status=label(header,"",12,muted,true,0);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        body=column();root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+        nav=row();nav.setBackgroundColor(surface);nav.setPadding(dp(4),dp(4),dp(4),dp(4));add(root,nav,0);
+        for(int i=0;i<TABS.length;i++){
+            final int tab=i;LinearLayout item=column();item.setGravity(Gravity.CENTER);item.setMinimumHeight(dp(62));item.setPadding(dp(2),dp(5),dp(2),dp(5));item.setFocusable(true);
+            item.setContentDescription(TABS[i]);item.setOnClickListener(v->navigate(tab));
+            TabIcon icon=new TabIcon(a,i);item.addView(icon,new LinearLayout.LayoutParams(dp(24),dp(24)));
+            TextView l=text(TABS[i],11,muted,false);l.setGravity(Gravity.CENTER);l.setMaxLines(2);item.addView(l,new LinearLayout.LayoutParams(-1,-2));
+            nav.addView(item,new LinearLayout.LayoutParams(0,-2,1));navItems[i]=item;navLabels[i]=l;icons[i]=icon;
+        }
+        a.setContentView(root);root.requestApplyInsets();setStatus(message);setBusy(busy);render();
+    }
+    void setBusy(boolean value){busy=value;if(refresh!=null){refresh.setEnabled(!value);refresh.setAlpha(value?.45f:1f);}}
+    void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
+    private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
+    void hideData(String reason){
+        boolean changed=available||!rows.isEmpty();available=false;rows=new ArrayList<>();key="";month="";member="";validated=0;
+        if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
+    }
+    void update(JSONObject state,String message,boolean busy){
+        setBusy(busy);
+        if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
+        JSONArray data=state.optJSONArray("rows");String nextKey=state.optString("month")+"|"+state.optString("label")+"|"+data.toString();
+        boolean changed=!available||!key.equals(nextKey);
+        available=true;validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");updateSubtitle();setStatus(message);
+        if(!changed)return;
+        key=nextKey;List<NativeFinance.Entry> next=new ArrayList<>();
+        for(int i=0;i<data.length();i++){JSONObject r=data.optJSONObject(i);if(r==null)continue;
+            try{BigDecimal amount=new BigDecimal(r.getString("amount"));next.add(new NativeFinance.Entry(r.optString("title","Lançamento"),r.optString("due_date"),r.optString("category_name","Sem categoria"),r.optString("wallet_name","Sem carteira"),r.optString("type"),r.optString("status"),amount));}catch(Exception ignored){}
+        }
+        rows=next;
+        if(detail!=null){detail.dismiss();detail=null;}
+        if(selected==1&&adapter!=null&&list!=null)updateList();else{int y=scroll==null?0:scroll.getScrollY();render();if(scroll!=null){ScrollView target=scroll;target.post(()->target.scrollTo(0,y));}}
+    }
+    private String monthLabel(){try{return LocalDate.parse(month).format(DateTimeFormatter.ofPattern("MMMM 'de' yyyy",BR));}catch(Exception e){return "Mês sincronizado";}}
+    private String money(BigDecimal n){return currency.format(n);}
+    private String date(String d){try{return LocalDate.parse(d).format(DateTimeFormatter.ofPattern("dd/MM/yyyy",BR));}catch(Exception e){return d;}}
+    private void navigate(int tab){
+        if(tab==selected)return;
+        if(detail!=null){detail.dismiss();detail=null;}
+        View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
+        selected=tab;render();
+    }
+    boolean goHome(){if(selected==0)return false;navigate(0);return true;}
+    private void render(){
+        body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
+        for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
+        if(!available&&selected!=3){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        if(selected==1){transactions();return;}
+        LinearLayout p=scrollBody();
+        if(selected==0)home(p);else if(selected==2)analysis(p);else more(p);
+    }
+    private LinearLayout scrollBody(){scroll=new ScrollView(a);scroll.setFillViewport(true);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));LinearLayout p=column();p.setPadding(dp(16),dp(16),dp(16),dp(16));scroll.addView(p,new ScrollView.LayoutParams(-1,-2));return p;}
+    private void home(LinearLayout p){
+        NativeFinance.Summary s=NativeFinance.summarize(rows);
+        label(p,"Visão geral",23,fg,true,4);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
+        LinearLayout hero=card(p,color("#1D4ED8"));label(hero,"Resultado do mês",14,color("#DBEAFE"),false,6);label(hero,money(s.result()),30,Color.WHITE,true,6);label(hero,"Receitas recebidas menos despesas pagas",12,color("#DBEAFE"),false,0);
+        LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
+        LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
+        LinearLayout chart=card(p,surface);label(chart,"Movimentação liquidada",17,fg,true,12);BigDecimal max=s.income.max(s.expense);bar(chart,"Receitas",s.income,max,green);bar(chart,"Despesas",s.expense,max,red);
+        LinearLayout recent=card(p,surface);label(recent,"Últimos vencimentos do mês",17,fg,true,8);
+        if(rows.isEmpty())label(recent,"Nenhum lançamento neste mês.",14,muted,false,4);
+        for(int i=rows.size()-1;i>=Math.max(0,rows.size()-4);i--)add(recent,entryView(rows.get(i)),5);
+        control(recent,"Ver todos os lançamentos",()->navigate(1),false);
+        label(p,"Resumo por vencimento e situação. Não inclui saldo inicial, transferências ou saldo real de carteiras.",12,muted,false,0);
+    }
+    private void metric(LinearLayout parent,String name,BigDecimal value,int tint,boolean first){
+        LinearLayout c=column();c.setBackground(shape(surface,16,true));pad(c,12);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(first)lp.rightMargin=dp(8);parent.addView(c,lp);label(c,name,12,muted,false,6);label(c,money(value),18,tint,true,0);
+    }
+    private void bar(LinearLayout p,String name,BigDecimal amount,BigDecimal max,int tint){
+        label(p,name+"  •  "+money(amount),13,fg,false,5);ProgressBar b=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);b.setMax(1000);b.setProgress(max.signum()<=0?0:Math.max(0,Math.min(1000,amount.multiply(BigDecimal.valueOf(1000)).divide(max,0,java.math.RoundingMode.HALF_UP).intValue())));b.setProgressTintList(ColorStateList.valueOf(tint));b.setProgressBackgroundTintList(ColorStateList.valueOf(line));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(10));lp.bottomMargin=dp(12);p.addView(b,lp);
+    }
+    private View entryView(NativeFinance.Entry e){
+        LinearLayout c=column();c.setPadding(dp(12),dp(10),dp(12),dp(10));clickStyle(c,surface,12);c.setFocusable(true);c.setOnClickListener(v->showEntry(e));
+        label(c,e.title,16,fg,true,3);
+        label(c,(e.income()?"+ ":e.expense()?"− ":"")+money(e.amount),16,e.income()?green:e.expense()?red:fg,true,3);
+        label(c,date(e.date)+" • "+e.category+" • "+(e.paid()?"Liquidado":e.pending()?"Pendente":"Outro status"),12,muted,false,0);return c;
+    }
+    private void showEntry(NativeFinance.Entry e){
+        if(!available)return;
+        detail=new AlertDialog.Builder(a,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(e.title).setMessage("Valor: "+money(e.amount)+"\nTipo: "+(e.income()?"Receita":"Despesa")+"\nVencimento: "+date(e.date)+"\nCategoria: "+e.category+"\nCarteira: "+e.wallet+"\nSituação: "+(e.paid()?"Liquidado":e.pending()?"Pendente":"Outro status")).setPositiveButton("Fechar",null).create();detail.show();
+    }
+    private void transactions(){
+        LinearLayout controls=column();controls.setPadding(dp(16),dp(12),dp(16),dp(4));add(body,controls,0);
+        label(controls,"Lançamentos",23,fg,true,6);
+        EditText search=new EditText(a);search.setSingleLine(true);search.setInputType(InputType.TYPE_CLASS_TEXT);search.setHint("Buscar título, categoria ou carteira");search.setTextSize(15);search.setTextColor(fg);search.setHintTextColor(muted);search.setText(query);search.setBackground(shape(surface,12,true));pad(search,12);search.setSaveEnabled(false);add(controls,search,8);
+        Spinner spinner=new Spinner(a);spinner.setContentDescription("Filtrar lançamentos");spinner.setBackground(shape(surface,12,true));spinner.setMinimumHeight(dp(48));ArrayAdapter<String> filters=new ArrayAdapter<String>(a,android.R.layout.simple_spinner_item,FILTERS){
+            @Override public View getView(int pos,View v,android.view.ViewGroup p){TextView t=(TextView)super.getView(pos,v,p);t.setTextColor(fg);t.setPadding(dp(12),dp(8),dp(12),dp(8));return t;}
+            @Override public View getDropDownView(int pos,View v,android.view.ViewGroup p){TextView t=(TextView)super.getDropDownView(pos,v,p);t.setTextColor(fg);t.setBackgroundColor(surface);return t;}
+        };filters.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);spinner.setAdapter(filters);spinner.setSelection(filter);add(controls,spinner,5);
+        count=label(controls,"",13,muted,false,4);
+        empty=text("Nenhum lançamento encontrado.",15,muted,false);empty.setGravity(Gravity.CENTER);pad(empty,20);add(body,empty,0);
+        list=new ListView(a);list.setDivider(new android.graphics.drawable.ColorDrawable(line));list.setDividerHeight(dp(1));list.setPadding(dp(16),0,dp(16),dp(12));list.setClipToPadding(false);body.addView(list,new LinearLayout.LayoutParams(-1,0,1));adapter=new EntryAdapter();list.setAdapter(adapter);
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int after){}public void onTextChanged(CharSequence s,int st,int before,int c){query=s.toString();updateList();}public void afterTextChanged(Editable e){}});
+        spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> parent,View v,int pos,long id){if(filter!=pos){filter=pos;updateList();}}public void onNothingSelected(AdapterView<?> p){}});
+        controls.setFocusableInTouchMode(true);controls.requestFocus();updateList();
+    }
+    private void updateList(){
+        if(adapter==null||list==null)return;int first=list.getFirstVisiblePosition();View top=list.getChildAt(0);int offset=top==null?0:top.getTop();adapter.items=NativeFinance.filter(rows,query,filter);adapter.notifyDataSetChanged();count.setText(adapter.items.size()+" de "+rows.size()+" lançamentos • "+monthLabel());empty.setVisibility(adapter.items.isEmpty()?View.VISIBLE:View.GONE);list.setVisibility(adapter.items.isEmpty()?View.GONE:View.VISIBLE);if(!adapter.items.isEmpty())list.setSelectionFromTop(Math.min(first,adapter.items.size()-1),offset);
+    }
+    private final class EntryAdapter extends BaseAdapter{
+        List<NativeFinance.Entry> items=new ArrayList<>();public int getCount(){return items.size();}public Object getItem(int p){return items.get(p);}public long getItemId(int p){return p;}public View getView(int p,View old,android.view.ViewGroup parent){return entryView(items.get(p));}
+    }
+    private void analysis(LinearLayout p){
+        label(p,"Análises",23,fg,true,5);label(p,"Despesas pagas e movimentação por carteira",14,muted,false,14);
+        NativeFinance.Summary s=NativeFinance.summarize(rows);LinearLayout c=card(p,surface);label(c,"Despesas pagas por categoria",17,fg,true,10);
+        List<Map.Entry<String,BigDecimal>> categories=new ArrayList<>(NativeFinance.categories(rows).entrySet());categories.sort((x,y)->y.getValue().compareTo(x.getValue()));
+        if(categories.isEmpty())label(c,"Sem despesas pagas no período.",14,muted,false,0);for(Map.Entry<String,BigDecimal> e:categories)bar(c,e.getKey(),e.getValue(),s.expense,red);
+        label(p,"Movimentação por carteira",18,fg,true,8);
+        Map<String,NativeFinance.Summary> wallets=NativeFinance.wallets(rows);
+        if(wallets.isEmpty())label(p,"Nenhuma movimentação neste mês.",14,muted,false,8);
+        for(Map.Entry<String,NativeFinance.Summary> e:wallets.entrySet()){LinearLayout w=card(p,surface);NativeFinance.Summary v=e.getValue();label(w,e.getKey(),16,fg,true,6);label(w,"Recebido: "+money(v.income),14,green,false,4);label(w,"Pago: "+money(v.expense),14,red,false,4);label(w,"Despesas pendentes: "+money(v.pendingExpense),13,muted,false,0);}
+        label(p,"Os valores representam lançamentos do mês, não o saldo disponível ou limite dos cartões.",12,muted,false,0);
+    }
+    private void more(LinearLayout p){
+        label(p,"Mais",23,fg,true,12);
+        LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,false,4);label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
+        LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
+        RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
+        group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
+        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Criação, edição e exclusão offline serão disponibilizadas nas próximas etapas.",14,muted,false,0);
+        control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
+    }
+    private final class TabIcon extends View{
+        private final int kind;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);private int tint;
+        TabIcon(Context c,int kind){super(c);this.kind=kind;setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+        void setTint(int color){tint=color;invalidate();}
+        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);canvas.save();canvas.scale(getWidth()/24f,getHeight()/24f);paint.setColor(tint);paint.setStrokeWidth(1.9f);paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
+            if(kind==0){Path p=new Path();p.moveTo(3,11);p.lineTo(12,3);p.lineTo(21,11);p.lineTo(19,11);p.lineTo(19,21);p.lineTo(14,21);p.lineTo(14,15);p.lineTo(10,15);p.lineTo(10,21);p.lineTo(5,21);p.lineTo(5,11);p.close();canvas.drawPath(p,paint);}
+            else if(kind==1){for(int y=5;y<=19;y+=7){canvas.drawCircle(4,y,1,paint);canvas.drawLine(8,y,21,y,paint);}}
+            else if(kind==2){canvas.drawLine(3,21,21,21,paint);canvas.drawLine(6,17,6,10,paint);canvas.drawLine(12,17,12,4,paint);canvas.drawLine(18,17,18,7,paint);}
+            else{for(int y=6;y<=18;y+=6)canvas.drawLine(4,y,20,y,paint);}canvas.restore();}
+    }
+}

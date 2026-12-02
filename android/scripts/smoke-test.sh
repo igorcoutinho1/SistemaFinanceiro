@@ -4,7 +4,7 @@ pkg=br.com.financeiropro.app.nativebeta
 mkdir -p startup-diagnostics
 trap 'adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log 2>&1 || true; adb shell svc wifi enable || true; adb shell svc data enable || true' EXIT
 test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36
-adb install -r dist/Financeiro-PRO-1.1.0-beta.apk
+adb install -r dist/Financeiro-PRO-1.1.1-beta.apk
 adb shell input keyevent 82
 adb logcat -c
 adb shell svc wifi disable
