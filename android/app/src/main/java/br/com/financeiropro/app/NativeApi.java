@@ -109,6 +109,10 @@ final class NativeApi {
         try{invoices=new JSONObject(request("/rest/v1/rpc/android_invoice_snapshot",token,new JSONObject().put("p_group",group)));validateInvoices(invoices,group);}
         catch(HttpFailure ex){if(ex.status!=404)throw ex;}
         if(invoices==null)state.remove("invoices");else state.put("invoices",invoices);
+        JSONObject goals=null;
+        try{goals=new JSONObject(request("/rest/v1/rpc/android_goal_snapshot",token,new JSONObject().put("p_group",group)));validateGoals(goals,group);}
+        catch(HttpFailure ex){if(ex.status!=404)throw ex;}
+        if(goals==null)state.remove("goals");else state.put("goals",goals);
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
@@ -146,6 +150,15 @@ final class NativeApi {
                     String result=receipt.getString("result");
                     if(NativeMutationPolicy.terminal(result)){item.put("result",result).put("error","Fatura ou cartão alterado. Revise os dados atuais.");item.remove("receipt");item.remove("mime");remaining.put(item);}
                     else if(!"applied".equals(result))throw new java.io.IOException("Invalid invoice result");
+                    continue;
+                }
+                if("goal".equals(kind)){
+                    JSONObject receipt=new JSONObject(request("/rest/v1/rpc/android_goal_operation",token,p));
+                    if(!p.getString("p_operation").equals(receipt.getString("operation_id"))||!p.getString("p_goal").equals(receipt.getString("goal_id")))throw new java.io.IOException("Invalid goal receipt");
+                    String result=receipt.getString("result");
+                    if(NativeMutationPolicy.terminal(result)){
+                        String reason=receipt.optString("reason");item.put("result",result).put("error","insufficient".equals(reason)?"Saldo insuficiente. Revise e descarte a operação.":"permission".equals(reason)?"Operação não autorizada.":"Caixinha alterada ou indisponível. Revise os dados.");remaining.put(item);
+                    }else if(!"applied".equals(result))throw new java.io.IOException("Invalid goal result");
                     continue;
                 }
                 if("card".equals(kind)){
@@ -196,6 +209,7 @@ final class NativeApi {
         JSONObject wallet=state.optJSONObject("wallets");if(wallet!=null)validateWallet(wallet,group,LocalDate.parse(state.getString("month")).plusMonths(1).toString());
         JSONObject cards=state.optJSONObject("cards");if(cards!=null)validateCards(cards,group);
         JSONObject invoices=state.optJSONObject("invoices");if(invoices!=null)validateInvoices(invoices,group);
+        JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
         if(rows!=null)for(int i=0;i<rows.length();i++)if(!NativeIdentity.sameId(group,rows.getJSONObject(i).optString("financial_group_id")))throw new MembershipFailure();
         for(int i=0;i<q.length();i++)NativeQueue.payload(q.getJSONObject(i),state);
     }
@@ -233,6 +247,19 @@ final class NativeApi {
         JSONArray rows=snapshot.getJSONArray("rows");if(rows.length()>5000)throw new java.io.IOException("Invoice snapshot limit");
         java.util.HashSet<String> ids=new java.util.HashSet<>();
         for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);if(!NativeIdentity.sameId(group,r.optString("financial_group_id"))||!NativeIdentity.validId(r.optString("card_id"))||r.optString("id").isEmpty()||!ids.add(r.optString("id")))throw new MembershipFailure();LocalDate.parse(r.getString("due_date"));new java.math.BigDecimal(r.getString("amount"));}
+    }
+    static void validateGoals(JSONObject snapshot,String group) throws Exception {
+        if(!NativeIdentity.sameId(group,snapshot.optString("group")))throw new MembershipFailure();
+        LocalDate.parse(snapshot.getString("today"));JSONObject wallets=snapshot.getJSONObject("wallets");
+        for(String name:new String[]{"Conta Principal","Reserva"})new java.math.BigDecimal(wallets.getString(name));
+        JSONArray goals=snapshot.getJSONArray("goals"),history=snapshot.getJSONArray("history");
+        java.util.HashSet<String> ids=new java.util.HashSet<>(),moves=new java.util.HashSet<>();
+        for(int i=0;i<goals.length();i++){JSONObject g=goals.getJSONObject(i);if(!NativeIdentity.sameId(group,g.optString("financial_group_id"))||!NativeIdentity.validId(g.optString("id"))||!ids.add(g.optString("id")))throw new MembershipFailure();
+            if(new java.math.BigDecimal(g.getString("target_amount")).signum()<=0||new java.math.BigDecimal(g.getString("balance")).signum()<0||g.getLong("revision")<0)throw new java.io.IOException("Invalid goal");
+            if(!g.isNull("target_date"))LocalDate.parse(g.getString("target_date"));}
+        if(history.length()>300||snapshot.getLong("history_count")<history.length())throw new java.io.IOException("Invalid goal history");
+        for(int i=0;i<history.length();i++){JSONObject g=history.getJSONObject(i);if(!NativeIdentity.sameId(group,g.optString("financial_group_id"))||!NativeIdentity.validId(g.optString("id"))||!moves.add(g.optString("id"))||!ids.contains(g.optString("goal_id")))throw new MembershipFailure();
+            if(!NativeGoalPolicy.wallet(g.optString("wallet_name"))||!("deposit".equals(g.optString("kind"))||"withdrawal".equals(g.optString("kind")))||new java.math.BigDecimal(g.getString("amount")).signum()<=0)throw new java.io.IOException("Invalid movement");LocalDate.parse(g.getString("movement_date"));}
     }
     static boolean offlineAllowed(JSONObject state,long now){
         if(state==null||state.optBoolean("blocked")||!NativeIdentity.validId(state.optString("user"))||!NativeIdentity.validId(state.optString("group"))||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;

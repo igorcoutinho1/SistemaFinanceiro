@@ -39,6 +39,8 @@ final class NativeUi {
     interface CardSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final CardSaver cardSaver;
     interface InvoiceSaver {void save(String kind,JSONObject payload,android.net.Uri receipt,java.util.function.Consumer<String> result);}
+    interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
+    private final GoalSaver goalSaver;private JSONObject goalData;private boolean goalsOpen=false;private int goalPage=0;
     private final InvoiceSaver invoiceSaver;private JSONObject invoiceData;private android.net.Uri selectedReceipt;private TextView receiptLabel;
     private JSONObject identity;
     private final Map<NativeFinance.Entry,JSONObject> metadata=new IdentityHashMap<>();
@@ -61,7 +63,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -121,14 +123,14 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
-        identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString());
+        identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString());
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -144,16 +146,18 @@ final class NativeUi {
     private String money(BigDecimal n){return currency.format(n);}
     private String date(String d){try{return LocalDate.parse(d).format(DateTimeFormatter.ofPattern("dd/MM/yyyy",BR));}catch(Exception e){return d;}}
     private void navigate(int tab){
-        if(tab==selected)return;
+        if(tab==selected&&!goalsOpen)return;
+        goalsOpen=false;
         if(detail!=null){detail.dismiss();detail=null;}
         View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
         selected=tab;render();
     }
-    boolean goHome(){if(selected==0)return false;navigate(0);return true;}
+    boolean goHome(){if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
         for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        if(goalsOpen&&available){goals(scrollBody());return;}
         if(selected==1){transactions();return;}
         LinearLayout p=scrollBody();
         if(selected==0)home(p);else if(selected==2)wallets(p);else if(selected==3)analysis(p);else more(p);
@@ -262,6 +266,7 @@ final class NativeUi {
         LinearLayout balances=card(p,surface);label(balances,"Saldos por carteira",17,fg,true,8);renderBalances(balances);
         JSONObject b=walletData.optJSONObject("balances");if(b!=null)label(balances,"Conta Principal + Reserva (fora das caixinhas): "+money(decimal(b,"Conta Principal").add(decimal(b,"Reserva"))),13,muted,false,8);
         control(balances,"Transferir entre carteiras",this::openTransfer,true);
+        control(p,"Caixinhas e metas",this::openGoals,true);
         renderCards(p);
         renderInvoices(p);
         label(p,"Movimentações internas",18,fg,true,8);JSONArray moves=walletData.optJSONArray("movements");
@@ -440,14 +445,88 @@ final class NativeUi {
             walletSaver.save("transfer",forward?"Conta Principal":"Reserva",forward?"Reserva":"Conta Principal",amount,due[0].toString(),"",result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Transferência registrada na fila.",Toast.LENGTH_SHORT).show();}else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
         });
     }
+    private void openGoals(){if(!available||busy||editing())return;if(detail!=null){detail.dismiss();detail=null;}goalsOpen=true;goalPage=0;render();}
+    private boolean goalQueued(String id){
+        for(int i=0;i<outbox.length();i++){JSONObject item=outbox.optJSONObject(i);if(item==null||!"goal".equals(item.optString("kind"))||NativeMutationPolicy.terminal(item.optString("result")))continue;JSONObject x=item.optJSONObject("payload");if(x!=null&&id.equals(x.optString("p_goal")))return true;}return false;
+    }
+    private void goals(LinearLayout p){
+        control(p,"Voltar",()->{goalsOpen=false;render();},false);
+        label(p,"Caixinhas e metas",23,fg,true,8);
+        if(goalData==null){label(p,"Sincronize após instalar a Fase 37.",14,muted,false,8);control(p,"Sincronizar agora",sync,true);return;}
+        JSONArray entries=goalData.optJSONArray("goals"),history=goalData.optJSONArray("history");JSONObject wallets=goalData.optJSONObject("wallets");
+        BigDecimal total=BigDecimal.ZERO;Map<String,String> names=new HashMap<>();
+        for(int i=0;i<entries.length();i++){JSONObject g=entries.optJSONObject(i);total=total.add(decimal(g,"balance"));names.put(g.optString("id"),g.optString("title"));}
+        LinearLayout summary=card(p,color("#1D4ED8"));label(summary,"Total guardado",14,color("#DBEAFE"),false,5);label(summary,money(total),28,Color.WHITE,true,8);label(summary,"Conta Principal livre: "+money(decimal(wallets,"Conta Principal")),14,Color.WHITE,false,5);label(summary,"Reserva livre: "+money(decimal(wallets,"Reserva")),14,Color.WHITE,false,5);label(summary,"Posição de "+date(goalData.optString("today"))+" • Valores confirmados",12,color("#DBEAFE"),false,0);
+        if(NativeGoalPolicy.manages(accountRole))control(p,"+ Nova caixinha",()->openGoal(null),true);
+        if(entries.length()==0)label(p,"Nenhuma caixinha criada.",14,muted,false,8);
+        for(int i=0;i<entries.length();i++){
+            JSONObject g=entries.optJSONObject(i);String id=g.optString("id");boolean archived=g.optBoolean("archived"),queued=goalQueued(id);BigDecimal balance=decimal(g,"balance"),target=decimal(g,"target_amount");
+            LinearLayout item=card(p,surface);label(item,g.optString("title"),18,fg,true,5);
+            BigDecimal pct=NativeGoalPolicy.percent(target,balance);
+            label(item,archived?"Arquivada":balance.compareTo(target)>=0?"Meta atingida":pct.toPlainString().replace('.',',')+"% concluído",14,archived?muted:green,true,5);
+            bar(item,"Guardado",balance,target,green);label(item,"Meta: "+money(target)+" • Faltam "+money(NativeGoalPolicy.remaining(target,balance)),14,fg,false,5);
+            label(item,g.isNull("target_date")?"Sem prazo":"Prazo: "+date(g.optString("target_date")),13,muted,false,5);
+            if(!archived&&!g.isNull("target_date")&&g.optString("target_date").compareTo(goalData.optString("today"))<0&&balance.compareTo(target)<0)label(item,"Prazo vencido",13,red,true,5);
+            if(queued){label(item,"Operação aguardando sincronização",13,blue,true,5);continue;}
+            if(NativeGoalPolicy.moves(accountRole,archived)){control(item,"Guardar dinheiro",()->openGoalMove(g,"deposit"),true);if(balance.signum()>0)control(item,"Resgatar dinheiro",()->openGoalMove(g,"withdrawal"),false);}
+            if(!archived&&NativeGoalPolicy.manages(accountRole))control(item,"Editar meta",()->openGoal(g),false);
+            if(NativeGoalPolicy.archive(accountRole,archived,balance))control(item,archived?"Reativar":"Arquivar",()->archiveGoal(g),false);
+        }
+        label(p,"Histórico de movimentações",18,fg,true,8);
+        int pages=Math.max(1,(history.length()+49)/50);goalPage=Math.min(goalPage,pages-1);
+        for(int i=goalPage*50;i<Math.min(history.length(),goalPage*50+50);i++){JSONObject m=history.optJSONObject(i);LinearLayout item=card(p,surface);label(item,("deposit".equals(m.optString("kind"))?"Valor guardado":"Resgate")+" • "+names.getOrDefault(m.optString("goal_id"),"Caixinha"),15,fg,true,4);label(item,money(decimal(m,"amount")),16,fg,true,4);label(item,date(m.optString("movement_date"))+" • "+m.optString("wallet_name")+(identity.optString("user").equals(m.optString("created_by"))?" • Você":" • Integrante"),13,muted,false,0);}
+        if(history.length()==0)label(p,"Nenhuma movimentação registrada.",14,muted,false,8);
+        label(p,"Página "+(goalPage+1)+" de "+pages+" • "+history.length()+" registros disponíveis",13,muted,false,5);
+        if(goalPage>0)control(p,"Página anterior",()->{goalPage--;render();},false);
+        if(goalPage+1<pages)control(p,"Próxima página",()->{goalPage++;render();},false);
+        if(goalData.optLong("history_count")>history.length())label(p,"Histórico local limitado às 300 movimentações mais recentes.",12,muted,false,5);
+        label(p,"As operações offline não alteram os saldos confirmados até sincronizar. Movimentações recebem a data da confirmação no servidor.",12,muted,false,0);
+    }
+    private void goalDialog(String title,ScrollView view,TextView error,java.util.concurrent.Callable<JSONObject> data){
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle(title).setView(view).setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",null).create();entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{JSONObject payload;try{payload=data.call();}catch(Exception ex){error.setText(ex instanceof IllegalArgumentException?ex.getMessage():"Confira os dados.");return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            goalSaver.save(payload,result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Operação salva na fila.",Toast.LENGTH_SHORT).show();}else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
+        });
+    }
+    private void openGoal(JSONObject g){
+        if(!available||busy||editing()||goalData==null||!NativeGoalPolicy.manages(accountRole))return;
+        String id=g==null?UUID.randomUUID().toString():g.optString("id");if(goalQueued(id))return;
+        ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        EditText name=entryField(p,"Nome da caixinha",InputType.TYPE_CLASS_TEXT,100),target=entryField(p,"Valor da meta (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14);
+        final LocalDate[] deadline={null};
+        if(g!=null){name.setText(g.optString("title"));target.setText(g.optString("target_amount"));if(!g.isNull("target_date"))deadline[0]=LocalDate.parse(g.optString("target_date"));}
+        TextView dateButton=control(p,deadline[0]==null?"Prazo: sem data":"Prazo: "+date(deadline[0].toString()),()->{},false);
+        dateButton.setOnClickListener(v->{LocalDate d=deadline[0]==null?LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo")):deadline[0];new android.app.DatePickerDialog(a,(view,y,m,day)->{deadline[0]=LocalDate.of(y,m+1,day);dateButton.setText("Prazo: "+date(deadline[0].toString()));},d.getYear(),d.getMonthValue()-1,d.getDayOfMonth()).show();});
+        control(p,"Remover prazo",()->{deadline[0]=null;dateButton.setText("Prazo: sem data");},false);
+        TextView error=label(p,"",13,red,true,4);
+        goalDialog(g==null?"Nova caixinha":"Editar meta",s,error,()->new JSONObject().put("p_action","save").put("p_goal",id).put("p_revision",g==null?JSONObject.NULL:g.getLong("revision")).put("p_title",NativeGoalPolicy.title(name.getText().toString())).put("p_target",NativeWalletPolicy.amount(target.getText().toString()).toPlainString()).put("p_date",deadline[0]==null?JSONObject.NULL:NativeGoalPolicy.date(deadline[0].toString())));
+    }
+    private void openGoalMove(JSONObject g,String kind){
+        if(!available||busy||editing()||goalData==null||goalQueued(g.optString("id"))||!NativeGoalPolicy.moves(accountRole,g.optBoolean("archived")))return;
+        boolean deposit="deposit".equals(kind);ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        label(p,g.optString("title")+" • "+money(decimal(g,"balance")),17,fg,true,8);label(p,"Saldo confirmado. O servidor verificará novamente o saldo antes da movimentação.",13,muted,false,8);
+        Spinner wallet=entrySelect(p,deposit?"Carteira de origem":"Carteira de destino",new String[]{"Conta Principal","Reserva"});
+        EditText value=entryField(p,"Valor (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14);
+        TextView error=label(p,"",13,red,true,4);
+        goalDialog(deposit?"Guardar dinheiro":"Resgatar dinheiro",s,error,()->new JSONObject().put("p_action","move").put("p_goal",g.optString("id")).put("p_kind",kind).put("p_wallet",wallet.getSelectedItem().toString()).put("p_amount",NativeWalletPolicy.amount(value.getText().toString()).toPlainString()));
+    }
+    private void archiveGoal(JSONObject g){
+        if(!available||busy||editing()||goalQueued(g.optString("id"))||!NativeGoalPolicy.archive(accountRole,g.optBoolean("archived"),decimal(g,"balance")))return;
+        boolean archived=g.optBoolean("archived");ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        label(p,g.optString("title"),17,fg,true,8);label(p,archived?"A meta voltará a ficar disponível para movimentações.":"A caixinha está vazia. Seu histórico será preservado.",14,muted,false,8);
+        TextView error=label(p,"",13,red,true,4);
+        goalDialog(archived?"Reativar caixinha":"Arquivar caixinha",s,error,()->new JSONObject().put("p_action","archive").put("p_goal",g.optString("id")).put("p_revision",g.getLong("revision")).put("p_archived",!archived));
+    }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
+        if(available)control(p,"Caixinhas e metas financeiras",this::openGoals,true);
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
         if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
-        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Cartões, parcelas, recorrências e comprovantes ainda serão incorporados.",14,muted,false,0);
+        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Compras no cartão, pagamentos de faturas e caixinhas também usam a fila protegida. Recorrências ainda serão incorporadas.",14,muted,false,0);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
     }
@@ -464,6 +543,7 @@ final class NativeUi {
         for(int i=0;i<outbox.length();i++){
             JSONObject item=outbox.optJSONObject(i);if(item==null)continue;JSONObject x=item.optJSONObject("payload");if(x==null)continue;
             String kind=item.optString("kind","create");boolean mutation="mutation".equals(kind);
+            if("goal".equals(kind)){LinearLayout c=card(p,surface);String action=x.optString("p_action");String heading="move".equals(action)?("deposit".equals(x.optString("p_kind"))?"Guardar dinheiro":"Resgatar dinheiro"):"archive".equals(action)?(x.optBoolean("p_archived")?"Arquivar":"Reativar"):"Salvar meta";label(c,heading+" • "+item.optString("label"),16,fg,true,5);if("move".equals(action))label(c,money(decimal(x,"p_amount"))+" • "+x.optString("p_wallet"),14,fg,false,5);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,5);if(NativeMutationPolicy.terminal(item.optString("result")))control(c,"Descartar operação",()->confirmDiscard(x.optString("p_operation")),false);continue;}
             if("purchase".equals(kind)||"payment".equals(kind)){LinearLayout c=card(p,surface);label(c,"purchase".equals(kind)?"Compra • "+x.optString("p_title"):"Pagamento de fatura • "+date(x.optString("p_due")),16,fg,true,5);label(c,money(decimal(x,"p_amount"))+("purchase".equals(kind)?" por parcela • "+x.optInt("p_count")+"x":""),14,fg,false,5);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,5);if(NativeMutationPolicy.terminal(item.optString("result")))control(c,"Descartar operação",()->confirmDiscard(x.optString("p_operation")),false);continue;}
             if("card".equals(kind)){LinearLayout c=card(p,surface);label(c,"Cartão • "+x.optString("p_bank")+" · "+x.optString("p_name"),16,fg,true,5);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,5);if(NativeMutationPolicy.terminal(item.optString("result")))control(c,"Descartar operação",()->confirmDiscard(x.optString("p_operation")),false);continue;}
             if("transfer".equals(kind)||"reverse".equals(kind)){LinearLayout c=card(p,surface);label(c,"transfer".equals(kind)?"Transferência • "+x.optString("p_source")+" → "+x.optString("p_destination"):"Estorno de transferência",16,fg,true,5);if("transfer".equals(kind))label(c,money(decimal(x,"p_amount")),16,fg,true,4);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,0);continue;}
