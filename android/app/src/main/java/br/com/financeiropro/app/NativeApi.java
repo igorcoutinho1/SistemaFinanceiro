@@ -83,7 +83,7 @@ final class NativeApi {
         JSONArray rows=new JSONArray();
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(int offset=0;;offset+=200){
-            JSONArray page=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,type,status,due_date,amount,title,category_name,wallet_name"
+            JSONArray page=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,type,status,due_date,amount,title,category_name,wallet_name,created_by,created_by_name,edit_revision,admin_delete_locked,card_reference_date,card_id,installment_series_id,installment_info,recurrence_id,auto_debit,receipt_url"
                 +"&financial_group_id=eq."+group+"&due_date=gte."+start+"&due_date=lt."+start.plusMonths(1)
                 +"&order=due_date.asc,id.asc&limit=200&offset="+offset,token,null));
             for(int i=0;i<page.length();i++){
@@ -106,11 +106,20 @@ final class NativeApi {
         JSONArray q=NativeQueue.items(state),remaining=new JSONArray();int attempted=0;
         for(int i=0;i<q.length();i++){
             JSONObject item=q.getJSONObject(i),p=NativeQueue.payload(item,state);
-            if(attempted>=10){remaining.put(item);continue;}
+            if(NativeMutationPolicy.terminal(item.optString("result"))||attempted>=10){remaining.put(item);continue;}
             attempted++;
             try{
-                JSONObject receipt=new JSONObject(request("/rest/v1/rpc/android_create_transaction",token,p));
+                boolean mutation="mutation".equals(item.optString("kind"));
+                JSONObject receipt=new JSONObject(request(mutation?"/rest/v1/rpc/android_mutate_transaction":"/rest/v1/rpc/android_create_transaction",token,p));
                 if(!p.getString("p_operation").equals(receipt.getString("operation_id"))||receipt.getString("transaction_id").isEmpty())throw new java.io.IOException("Invalid receipt");
+                if(mutation){
+                    if(!p.getString("p_id").equals(receipt.getString("transaction_id")))throw new java.io.IOException("Wrong target");
+                    String result=receipt.getString("result");
+                    if(NativeMutationPolicy.terminal(result)){
+                        item.put("result",result).put("error","conflict".equals(result)?"Conflito: lançamento alterado ou removido. Revise a versão atual.":"Operação não autorizada ou lançamento protegido.");
+                        remaining.put(item);
+                    }else if(!"applied".equals(result))throw new java.io.IOException("Unknown result");
+                }
                 // Remove only when the fresh snapshot and queue are atomically persisted together.
             }catch(HttpFailure e){
                 if(e.status==400||e.status==404||e.status==409||e.status==422){

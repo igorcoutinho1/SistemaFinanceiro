@@ -170,7 +170,7 @@ public final class MainActivity extends Activity {
     }
     private void showDashboard(String message){
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation);
             action=null;logout=null;email=null;password=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -188,6 +188,23 @@ public final class MainActivity extends Activity {
                 store.write(next);
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
+        });
+    }
+    private void saveMutation(String id,long revision,String action,NativeDraft draft,java.util.function.Consumer<String> result){
+        changeQueue(next->NativeQueue.mutate(next,id,revision,action,draft),result,true);
+    }
+    private void discardMutation(String operation,java.util.function.Consumer<String> result){
+        changeQueue(next->NativeQueue.discardResolved(next,operation),result,false);
+    }
+    interface QueueChange {void apply(JSONObject next) throws Exception;}
+    private void changeQueue(QueueChange change,java.util.function.Consumer<String> result,boolean send){
+        if(busy||!unlocked||!deviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())){result.accept("Aguarde a sincronização ou valide a sessão online.");return;}
+        JSONObject current=state;setBusy(true);
+        worker.execute(()->{
+            try{JSONObject next=new JSONObject(current.toString());change.apply(next);store.write(next);
+                post(()->{state=next;setBusy(false);result.accept(null);showDashboard(send?"Alteração salva no dispositivo":"Operação descartada");if(send&&network())sync();});
+            }catch(IllegalArgumentException e){post(()->{setBusy(false);result.accept(e.getMessage());});}
+            catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar a fila protegida.");});}
         });
     }
     @Override public void onBackPressed(){

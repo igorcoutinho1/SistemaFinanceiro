@@ -31,6 +31,11 @@ final class NativeUi {
     private final Runnable sync,logout,checkUpdates;
     interface DraftSaver {void save(NativeDraft draft,java.util.function.Consumer<String> result);}
     private final DraftSaver saver;
+    interface MutationSaver {void save(String id,long revision,String action,NativeDraft draft,java.util.function.Consumer<String> result);}
+    interface MutationDiscarder {void discard(String operation,java.util.function.Consumer<String> result);}
+    private final MutationSaver mutationSaver;private final MutationDiscarder discarder;
+    private JSONObject identity;
+    private final Map<NativeFinance.Entry,JSONObject> metadata=new IdentityHashMap<>();
     private JSONArray outbox=new JSONArray();
     private TextView queueLine;
     private AlertDialog entryDialog;
@@ -50,7 +55,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -110,19 +115,20 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
+        identity=state;
         JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString();
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");accountEmail=state.optString("account_email","");familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
-        key=nextKey;List<NativeFinance.Entry> next=new ArrayList<>();
+        key=nextKey;metadata.clear();List<NativeFinance.Entry> next=new ArrayList<>();
         for(int i=0;i<data.length();i++){JSONObject r=data.optJSONObject(i);if(r==null)continue;
-            try{BigDecimal amount=new BigDecimal(r.getString("amount"));next.add(new NativeFinance.Entry(r.optString("title","Lançamento"),r.optString("due_date"),r.optString("category_name","Sem categoria"),r.optString("wallet_name","Sem carteira"),r.optString("type"),r.optString("status"),amount));}catch(Exception ignored){}
+            try{BigDecimal amount=new BigDecimal(r.getString("amount"));NativeFinance.Entry e=new NativeFinance.Entry(r.optString("title","Lançamento"),r.optString("due_date"),r.optString("category_name","Sem categoria"),r.optString("wallet_name","Sem carteira"),r.optString("type"),r.optString("status"),amount);next.add(e);metadata.put(e,r);}catch(Exception ignored){}
         }
         rows=next;
         if(detail!=null){detail.dismiss();detail=null;}
@@ -170,12 +176,34 @@ final class NativeUi {
         LinearLayout c=column();c.setPadding(dp(12),dp(10),dp(12),dp(10));clickStyle(c,surface,12);c.setFocusable(true);c.setOnClickListener(v->showEntry(e));
         label(c,e.title,16,fg,true,3);
         label(c,(e.income()?"+ ":e.expense()?"− ":"")+money(e.amount),16,e.income()?green:e.expense()?red:fg,true,3);
-        label(c,date(e.date)+" • "+e.category+" • "+(e.paid()?"Liquidado":e.pending()?"Pendente":"Outro status"),12,muted,false,0);return c;
+        label(c,date(e.date)+" • "+e.category+" • "+(e.paid()?"Liquidado":e.pending()?"Pendente":"Outro status"),12,muted,false,0);JSONObject row=metadata.get(e);if(row!=null&&NativeMutation.pending(outbox,row.optString("id")))label(c,"Alteração na fila",12,blue,true,0);return c;
     }
     private void showEntry(NativeFinance.Entry e){
         if(!available)return;
-        detail=new AlertDialog.Builder(a,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle(e.title).setMessage("Valor: "+money(e.amount)+"\nTipo: "+(e.income()?"Receita":"Despesa")+"\nVencimento: "+date(e.date)+"\nCategoria: "+e.category+"\nCarteira: "+e.wallet+"\nSituação: "+(e.paid()?"Liquidado":e.pending()?"Pendente":"Outro status")).setPositiveButton("Fechar",null).create();detail.show();
+        JSONObject row=metadata.get(e);boolean pending=row!=null&&NativeMutation.pending(outbox,row.optString("id"));
+        boolean edit=!pending&&identity!=null&&NativeMutation.allowed(identity,row,"edit");
+        boolean delete=!pending&&identity!=null&&NativeMutation.allowed(identity,row,"delete");
+        String author=row==null?"":row.optString("created_by_name","");
+        AlertDialog.Builder b=new AlertDialog.Builder(a,dialogTheme()).setTitle(e.title)
+            .setMessage("Valor: "+money(e.amount)+"\nTipo: "+(e.income()?"Receita":"Despesa")+"\nVencimento: "+date(e.date)+"\nCategoria: "+e.category+"\nCarteira: "+e.wallet+"\nSituação: "+(e.paid()?"Liquidado":e.pending()?"Pendente":"Outro status")+"\nAutor: "+author+(pending?"\nOperação na fila. Confira a sincronização.":(!edit&&!delete?"\nEdição/exclusão indisponíveis neste lançamento.":"")))
+            .setPositiveButton("Fechar",null);
+        if(edit)b.setNeutralButton("Editar",(d,w)->openEntry(row));
+        if(delete)b.setNegativeButton("Excluir",(d,w)->confirmDelete(row));
+        detail=b.create();detail.show();
+    }
+    private void confirmDelete(JSONObject row){
+        if(!available||busy||identity==null||!NativeMutation.allowed(identity,row,"delete"))return;
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Excluir lançamento?")
+            .setMessage(row.optString("title")+"\nA exclusão será enviada à família quando houver conexão. Se o registro tiver mudado, não será excluído.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Confirmar exclusão",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            mutationSaver.save(row.optString("id"),row.optLong("edit_revision",-1),"delete",null,result->{
+                if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Exclusão registrada na fila.",Toast.LENGTH_SHORT).show();}
+                else{dialog.setMessage(result);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);dialog.setCancelable(true);}
+            });
+        });
     }
     private void transactions(){
         LinearLayout controls=column();controls.setPadding(dp(16),dp(12),dp(16),dp(4));add(body,controls,0);
@@ -216,7 +244,7 @@ final class NativeUi {
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
-        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre lançamentos avulsos offline. Eles ficam na fila criptografada até a confirmação do servidor. Edição, exclusão, cartão e recorrências serão implementados depois.",14,muted,false,0);
+        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Cartões, parcelas, recorrências e comprovantes ficam na versão web.",14,muted,false,0);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
     }
@@ -229,15 +257,23 @@ final class NativeUi {
         if(!available)return;
         if(detail!=null)detail.dismiss();
         ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
-        label(p,"Os valores abaixo ainda não entram nos totais confirmados. Não cadastre novamente enquanto estiverem na fila.",14,muted,false,12);
+        label(p,"Os totais mostram somente dados confirmados. Alterações e exclusões pendentes não modificam o saldo até a confirmação.",14,muted,false,12);
         for(int i=0;i<outbox.length();i++){
             JSONObject item=outbox.optJSONObject(i);if(item==null)continue;JSONObject x=item.optJSONObject("payload");if(x==null)continue;
-            LinearLayout c=card(p,surface);label(c,x.optString("p_title"),16,fg,true,4);
-            label(c,(x.optString("p_type").equals("income")?"Receita":"Despesa")+" • "+date(x.optString("p_due"))+" • "+x.optString("p_wallet"),13,muted,false,4);
+            boolean mutation="mutation".equals(item.optString("kind"));
+            LinearLayout c=card(p,surface);label(c,mutation?("delete".equals(x.optString("p_action"))?"Excluir • ":"Editar • ")+item.optString("label"):x.optString("p_title"),16,fg,true,4);
+            if(!mutation)label(c,(x.optString("p_type").equals("income")?"Receita":"Despesa")+" • "+date(x.optString("p_due"))+" • "+x.optString("p_wallet"),13,muted,false,4);
+            else if("edit".equals(x.optString("p_action")))label(c,"Nova descrição: "+x.optString("p_title")+" • "+date(x.optString("p_date")),13,muted,false,4);
             try{label(c,money(new BigDecimal(x.optString("p_amount"))),16,fg,true,4);}catch(Exception ignored){}
             label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,0);
+            if(NativeMutationPolicy.terminal(item.optString("result")))control(c,"Descartar operação",()->confirmDiscard(x.optString("p_operation")),false);
         }
         detail=new AlertDialog.Builder(a,dialogTheme()).setTitle("Fila de sincronização").setView(s).setNegativeButton("Fechar",null).setPositiveButton("Sincronizar",(d,w)->sync.run()).create();detail.show();
+    }
+    private void confirmDiscard(String operation){
+        if(busy||!available)return;if(detail!=null)detail.dismiss();
+        detail=new AlertDialog.Builder(a,dialogTheme()).setTitle("Descartar alteração recusada?").setMessage("Somente a operação local será removida. O lançamento do servidor não será alterado.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Descartar",(d,w)->discarder.discard(operation,result->{if(result!=null)Toast.makeText(a,result,Toast.LENGTH_LONG).show();})).create();detail.show();
     }
     private int dialogTheme(){return dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
     private EditText entryField(LinearLayout p,String title,int type,int max){
@@ -250,8 +286,11 @@ final class NativeUi {
             @Override public View getDropDownView(int pos,View v,android.view.ViewGroup parent){TextView t=(TextView)super.getDropDownView(pos,v,parent);t.setTextColor(fg);t.setBackgroundColor(surface);return t;}
         };ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(ad);add(p,s,10);return s;
     }
-    private void openEntry(){
+    private void openEntry(){openEntry(null);}
+    private void openEntry(JSONObject existing){
         if(!available||editing())return;
+        boolean editingExisting=existing!=null;
+        if(editingExisting&&(identity==null||!NativeMutation.allowed(identity,existing,"edit")||NativeMutation.pending(outbox,existing.optString("id"))))return;
         if(busy){Toast.makeText(a,"Aguarde a sincronização.",Toast.LENGTH_SHORT).show();return;}
         ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
         label(p,"Lançamento avulso • salvo localmente antes do envio",14,muted,false,12);
@@ -262,13 +301,19 @@ final class NativeUi {
         Spinner wallet=entrySelect(p,"Carteira",new String[]{"Conta Principal","Vale Alimentação"});
         Spinner situation=entrySelect(p,"Situação financeira",new String[]{"Pendente","Liquidado"});
         final LocalDate[] due={LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"))};
+        if(editingExisting){
+            try{due[0]=LocalDate.parse(existing.optString("due_date"));}catch(Exception ex){Toast.makeText(a,"Data inválida. Sincronize novamente.",Toast.LENGTH_SHORT).show();return;}
+            type.setSelection("income".equals(existing.optString("type"))?1:0);type.setEnabled(false);
+            situation.setSelection("paid".equals(existing.optString("status"))?1:0);situation.setEnabled(false);
+            title.setText(existing.optString("title"));amount.setText(existing.optString("amount"));category.setText(existing.optString("category_name"));wallet.setSelection("Vale Alimentação".equals(existing.optString("wallet_name"))?1:0);
+        }
         TextView dateButton=control(p,"Vencimento: "+date(due[0].toString()),()->{},false);
         dateButton.setOnClickListener(v->{
             android.app.DatePickerDialog picker=new android.app.DatePickerDialog(a,(view,y,m,d)->{due[0]=LocalDate.of(y,m+1,d);dateButton.setText("Vencimento: "+date(due[0].toString()));},due[0].getYear(),due[0].getMonthValue()-1,due[0].getDayOfMonth());
             picker.show();
         });
         TextView error=label(p,"",13,red,true,4);
-        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Novo lançamento").setView(s).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create();
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle(editingExisting?"Editar lançamento":"Novo lançamento").setView(s).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create();
         entryDialog.setOnDismissListener(d->entryDialog=null);
         entryDialog.show();
         final AlertDialog dialog=entryDialog;
@@ -277,11 +322,12 @@ final class NativeUi {
             try{draft=new NativeDraft(type.getSelectedItemPosition()==0?"expense":"income",situation.getSelectedItemPosition()==0?"pending":"paid",due[0].toString(),amount.getText().toString(),title.getText().toString(),category.getText().toString(),wallet.getSelectedItem().toString());}
             catch(IllegalArgumentException e){error.setText(e.getMessage());return;}
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);error.setText("Gravando de forma protegida…");
-            saver.save(draft,result->{
+            java.util.function.Consumer<String> callback=result->{
                 if(!dialog.isShowing())return;
                 if(result==null){dialog.dismiss();Toast.makeText(a,"Lançamento salvo. Envio automático quando houver conexão.",Toast.LENGTH_LONG).show();}
                 else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}
-            });
+            };
+            if(editingExisting)mutationSaver.save(existing.optString("id"),existing.optLong("edit_revision",-1),"edit",draft,callback);else saver.save(draft,callback);
         });
     }
     private final class TabIcon extends View{
