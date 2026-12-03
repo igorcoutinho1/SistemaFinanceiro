@@ -18,7 +18,7 @@ import org.json.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Native read-only pilot. All server access is serialized; no financial writes. */
+/** Serialized local persistence and server synchronization. */
 public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
             if(!deviceSecure()){if(dashboard!=null)dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");handler.postDelayed(this,5000);return;}
             if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&dashboard!=null)dashboard.hideData("Acesso offline expirado. Conecte-se para validar sua família.");
         }
-        if(unlocked&&state!=null&&!busy){
+        if(unlocked&&state!=null&&!busy&&(dashboard==null||!dashboard.editing())){
             if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&!now)showDashboard("Acesso offline expirado. Conecte-se para validar sua família.");
             else if(now&&(!onlineLast||System.currentTimeMillis()-lastAttempt>=60000))sync();
             else if(!now&&onlineLast)showDashboard("Sem internet • dados da última sincronização");
@@ -96,6 +96,7 @@ public final class MainActivity extends Activity {
         email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
         action=button("Entrar",()->login());
         button("Verificar atualizações",()->updater.check(true));
+        if(state!=null&&NativeQueue.count(state)>0)button("Descartar fila local e trocar de conta",()->confirmLogout());
         label(layout,"Primeiro acesso exige internet e bloqueio de tela configurado. Use sua conta existente.",14,muted);
     }
     private void showLocked(){
@@ -113,7 +114,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request!=7||result!=RESULT_OK||busy)return;
         setBusy(true);worker.execute(()->{
-            try{JSONObject loaded=store.read();post(()->{state=loaded;unlocked=true;setBusy(false);if(network())sync();else showDashboard("Sem internet • última sincronização");});}
+            try{JSONObject loaded=store.read();post(()->{state=loaded;unlocked=true;setBusy(false);if(loaded.optBoolean("blocked")){showLogin("Valide novamente a mesma conta para recuperar a fila local.");}else if(network())sync();else showDashboard("Sem internet • última sincronização");});}
             catch(Exception e){post(()->{setBusy(false);status.setText("Não foi possível abrir os dados protegidos. Apague os dados locais e entre novamente.");});}
         });
     }
@@ -124,9 +125,18 @@ public final class MainActivity extends Activity {
         String user=email.getText().toString().trim(),pass=password.getText().toString();
         if(user.isEmpty()||pass.isEmpty()){status.setText("Informe e-mail e senha.");return;}
         password.setText("");setBusy(true);status.setText("Autenticando…");
+        JSONObject retained=state;
         worker.execute(()->{
-            try{JSONObject s=api.login(user,pass);api.synchronize(s,store);post(()->{state=s;unlocked=true;connected=true;lastAttempt=System.currentTimeMillis();setBusy(false);showDashboard("Sincronizado");});}
-            catch(Exception e){try{store.clear();}catch(Exception ignored){}post(()->{setBusy(false);status.setText(e instanceof NativeApi.MembershipFailure?"Nenhuma família vinculada. Configure a conta na versão web.":"Não foi possível entrar. Confira sua conta, conexão e tente novamente.");});}
+            try{JSONObject s=api.login(user,pass);
+                if(NativeQueue.count(retained)>0){
+                    if(!s.getString("user").equals(retained.getString("user")))throw new NativeApi.MembershipFailure();
+                    s.put("group",retained.getString("group")).put("outbox",NativeQueue.items(retained));
+                }
+                api.synchronize(s,store);post(()->{state=s;unlocked=true;connected=true;lastAttempt=System.currentTimeMillis();setBusy(false);showDashboard("Sincronizado");});}
+            catch(Exception e){
+                if(NativeQueue.count(retained)==0)try{store.clear();}catch(Exception ignored){}
+                post(()->{setBusy(false);status.setText(NativeQueue.count(retained)>0?"Fila protegida. Entre com a mesma conta e família para recuperar os lançamentos.":e instanceof NativeApi.MembershipFailure?"Nenhuma família vinculada. Configure a conta na versão web.":"Não foi possível entrar. Confira sua conta, conexão e tente novamente.");});
+            }
         });
     }
     private void sync(){
@@ -142,7 +152,14 @@ public final class MainActivity extends Activity {
                 post(()->{state=next;connected=true;setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));
-                if(revoked){try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
+                if(revoked){
+                    if(NativeQueue.count(current)>0){
+                        JSONObject blocked=current;
+                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());store.write(blocked);}catch(Exception ignored){}
+                        JSONObject protectedState=blocked;
+                        post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
+                    }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
+                }
                 else{
                     // If refresh rotated the token, recover the atomically persisted state.
                     JSONObject saved=current;try{saved=store.read();}catch(Exception ignored){}
@@ -153,11 +170,24 @@ public final class MainActivity extends Activity {
     }
     private void showDashboard(String message){
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true));
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft);
             action=null;logout=null;email=null;password=null;status=null;
         }
-        dashboard.update(state,message,busy);
+        dashboard.update(state,NativeQueue.count(state)>0&&message.equals("Sincronizado")?"Há lançamentos aguardando envio":message,busy);
         updater.check(false);
+    }
+    private void saveDraft(NativeDraft draft,java.util.function.Consumer<String> result){
+        if(busy||!unlocked||!deviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())){result.accept("Aguarde a sincronização ou valide a sessão online.");return;}
+        if(NativeQueue.count(state)>=NativeQueue.MAX){result.accept("Fila cheia. Sincronize antes de cadastrar mais.");return;}
+        JSONObject current=state;setBusy(true);
+        worker.execute(()->{
+            try{
+                JSONObject next=new JSONObject(current.toString());
+                NativeQueue.enqueue(next,draft);
+                store.write(next);
+                post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
+            }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
+        });
     }
     @Override public void onBackPressed(){
         if(dashboard!=null&&dashboard.goHome())return;
@@ -165,7 +195,7 @@ public final class MainActivity extends Activity {
     }
     private void confirmLogout(){
         if(busy)return;
-        new AlertDialog.Builder(this).setTitle("Sair do aplicativo?").setMessage("A cópia local será apagada. Os dados do servidor não serão excluídos.")
+        new AlertDialog.Builder(this).setTitle("Sair do aplicativo?").setMessage("A cópia local será apagada, inclusive todos os lançamentos que ainda aguardam sincronização. Os dados do servidor não serão excluídos. Sincronize antes de sair se desejar preservá-los.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Sair",(d,w)->{
                 JSONObject previous=state;setBusy(true);
                 worker.execute(()->{

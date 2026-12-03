@@ -73,6 +73,8 @@ final class NativeApi {
         JSONObject member=membership(token,user);
         String group=uuid(member.getString("financial_group_id"));
         if(state.has("group")&&!group.equals(state.getString("group")))throw new MembershipFailure();
+        // Revalidate the original owner and group before any financial write.
+        JSONArray remaining=flushQueue(state,token);
         LocalDate start=LocalDate.now(ZoneId.of("America/Sao_Paulo")).withDayOfMonth(1);
         JSONArray rows=new JSONArray();
         java.util.HashSet<String> seen=new java.util.HashSet<>();
@@ -92,8 +94,27 @@ final class NativeApi {
         JSONObject end=membership(token,user);
         if(!group.equals(uuid(end.getString("financial_group_id"))))throw new MembershipFailure();
         state.put("group",group).put("label",end.optString("member_label","Integrante"))
-            .put("month",start.toString()).put("rows",rows).put("validated",System.currentTimeMillis());
+            .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONArray flushQueue(JSONObject state,String token) throws Exception {
+        JSONArray q=NativeQueue.items(state),remaining=new JSONArray();int attempted=0;
+        for(int i=0;i<q.length();i++){
+            JSONObject item=q.getJSONObject(i),p=NativeQueue.payload(item,state);
+            if(attempted>=10){remaining.put(item);continue;}
+            attempted++;
+            try{
+                JSONObject receipt=new JSONObject(request("/rest/v1/rpc/android_create_transaction",token,p));
+                if(!p.getString("p_operation").equals(receipt.getString("operation_id"))||receipt.getString("transaction_id").isEmpty())throw new java.io.IOException("Invalid receipt");
+                // Remove only when the fresh snapshot and queue are atomically persisted together.
+            }catch(HttpFailure e){
+                if(e.status==400||e.status==404||e.status==409||e.status==422){
+                    item.put("error",e.status==404?"Servidor ainda não preparado para lançamentos.":"Servidor recusou o lançamento. Tente sincronizar novamente.");
+                    remaining.put(item);
+                }else throw e;
+            }
+        }
+        return remaining;
     }
     private JSONObject membership(String token,String user) throws Exception {
         JSONArray memberships=new JSONArray(request("/rest/v1/memberships?select=user_id,financial_group_id,role,member_label&user_id=eq."+user,token,null));
@@ -103,7 +124,7 @@ final class NativeApi {
         return m;
     }
     static boolean offlineAllowed(JSONObject state,long now){
-        if(state==null||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;
+        if(state==null||state.optBoolean("blocked")||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;
         long last=state.optLong("validated",0);
         return last>0&&now>=last&&now-last<=OFFLINE_LIMIT;
     }

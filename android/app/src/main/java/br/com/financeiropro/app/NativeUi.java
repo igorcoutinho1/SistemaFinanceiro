@@ -29,6 +29,12 @@ final class NativeUi {
     private static final String[] FILTERS={"Todos","Receitas","Despesas","Liquidados","Pendentes"};
     private final Activity a;
     private final Runnable sync,logout,checkUpdates;
+    interface DraftSaver {void save(NativeDraft draft,java.util.function.Consumer<String> result);}
+    private final DraftSaver saver;
+    private JSONArray outbox=new JSONArray();
+    private TextView queueLine;
+    private AlertDialog entryDialog;
+    boolean editing(){return entryDialog!=null&&entryDialog.isShowing();}
     private final NumberFormat currency=NumberFormat.getCurrencyInstance(BR);
     private LinearLayout root,nav,body;
     private TextView status,subtitle,refresh,count,empty;
@@ -44,7 +50,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -88,6 +94,7 @@ final class NativeUi {
         refresh=text("↻",29,blue,true);refresh.setGravity(Gravity.CENTER);refresh.setContentDescription("Sincronizar agora");refresh.setFocusable(true);
         clickStyle(refresh,surface,12);top.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(48)));refresh.setOnClickListener(v->sync.run());
         status=label(header,"",12,muted,true,0);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        queueLine=label(header,"",13,blue,true,0);queueLine.setOnClickListener(v->showQueue());queueLine.setFocusable(true);updateQueueLine();
         body=column();root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         nav=row();nav.setBackgroundColor(surface);nav.setPadding(dp(4),dp(4),dp(4),dp(4));add(root,nav,0);
         for(int i=0;i<TABS.length;i++){
@@ -103,15 +110,15 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;rows=new ArrayList<>();key="";month="";member="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
-        JSONArray data=state.optJSONArray("rows");String nextKey=state.optString("month")+"|"+state.optString("label")+"|"+data.toString();
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString();
         boolean changed=!available||!key.equals(nextKey);
-        available=true;validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");updateSubtitle();setStatus(message);
+        available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");updateSubtitle();setStatus(message);
         if(!changed)return;
         key=nextKey;List<NativeFinance.Entry> next=new ArrayList<>();
         for(int i=0;i<data.length();i++){JSONObject r=data.optJSONObject(i);if(r==null)continue;
@@ -142,7 +149,7 @@ final class NativeUi {
     private LinearLayout scrollBody(){scroll=new ScrollView(a);scroll.setFillViewport(true);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));LinearLayout p=column();p.setPadding(dp(16),dp(16),dp(16),dp(16));scroll.addView(p,new ScrollView.LayoutParams(-1,-2));return p;}
     private void home(LinearLayout p){
         NativeFinance.Summary s=NativeFinance.summarize(rows);
-        label(p,"Visão geral",23,fg,true,4);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
+        label(p,"Visão geral",23,fg,true,4);control(p,"+ Novo lançamento",this::openEntry,true);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
         LinearLayout hero=card(p,color("#1D4ED8"));label(hero,"Resultado do mês",14,color("#DBEAFE"),false,6);label(hero,money(s.result()),30,Color.WHITE,true,6);label(hero,"Receitas recebidas menos despesas pagas",12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
@@ -151,7 +158,7 @@ final class NativeUi {
         if(rows.isEmpty())label(recent,"Nenhum lançamento neste mês.",14,muted,false,4);
         for(int i=rows.size()-1;i>=Math.max(0,rows.size()-4);i--)add(recent,entryView(rows.get(i)),5);
         control(recent,"Ver todos os lançamentos",()->navigate(1),false);
-        label(p,"Resumo por vencimento e situação. Não inclui saldo inicial, transferências ou saldo real de carteiras.",12,muted,false,0);
+        label(p,"Resumo de lançamentos confirmados pelo servidor. Não inclui a fila de envio, saldo inicial, transferências ou saldo real de carteiras.",12,muted,false,0);
     }
     private void metric(LinearLayout parent,String name,BigDecimal value,int tint,boolean first){
         LinearLayout c=column();c.setBackground(shape(surface,16,true));pad(c,12);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(first)lp.rightMargin=dp(8);parent.addView(c,lp);label(c,name,12,muted,false,6);label(c,money(value),18,tint,true,0);
@@ -172,7 +179,7 @@ final class NativeUi {
     }
     private void transactions(){
         LinearLayout controls=column();controls.setPadding(dp(16),dp(12),dp(16),dp(4));add(body,controls,0);
-        label(controls,"Lançamentos",23,fg,true,6);
+        label(controls,"Lançamentos",23,fg,true,6);control(controls,"+ Novo lançamento",this::openEntry,true);
         EditText search=new EditText(a);search.setSingleLine(true);search.setInputType(InputType.TYPE_CLASS_TEXT);search.setHint("Buscar título, categoria ou carteira");search.setTextSize(15);search.setTextColor(fg);search.setHintTextColor(muted);search.setText(query);search.setBackground(shape(surface,12,true));pad(search,12);search.setSaveEnabled(false);add(controls,search,8);
         Spinner spinner=new Spinner(a);spinner.setContentDescription("Filtrar lançamentos");spinner.setBackground(shape(surface,12,true));spinner.setMinimumHeight(dp(48));ArrayAdapter<String> filters=new ArrayAdapter<String>(a,android.R.layout.simple_spinner_item,FILTERS){
             @Override public View getView(int pos,View v,android.view.ViewGroup p){TextView t=(TextView)super.getView(pos,v,p);t.setTextColor(fg);t.setPadding(dp(12),dp(8),dp(12),dp(8));return t;}
@@ -208,9 +215,73 @@ final class NativeUi {
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
-        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Criação, edição e exclusão offline serão disponibilizadas nas próximas etapas.",14,muted,false,0);
+        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre lançamentos avulsos offline. Eles ficam na fila criptografada até a confirmação do servidor. Edição, exclusão, cartão e recorrências serão implementados depois.",14,muted,false,0);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
+    }
+    private void updateQueueLine(){
+        if(queueLine==null)return;
+        queueLine.setVisibility(available&&outbox.length()>0?View.VISIBLE:View.GONE);
+        queueLine.setText(outbox.length()+" aguardando sincronização • Ver fila");
+    }
+    private void showQueue(){
+        if(!available)return;
+        if(detail!=null)detail.dismiss();
+        ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        label(p,"Os valores abaixo ainda não entram nos totais confirmados. Não cadastre novamente enquanto estiverem na fila.",14,muted,false,12);
+        for(int i=0;i<outbox.length();i++){
+            JSONObject item=outbox.optJSONObject(i);if(item==null)continue;JSONObject x=item.optJSONObject("payload");if(x==null)continue;
+            LinearLayout c=card(p,surface);label(c,x.optString("p_title"),16,fg,true,4);
+            label(c,(x.optString("p_type").equals("income")?"Receita":"Despesa")+" • "+date(x.optString("p_due"))+" • "+x.optString("p_wallet"),13,muted,false,4);
+            try{label(c,money(new BigDecimal(x.optString("p_amount"))),16,fg,true,4);}catch(Exception ignored){}
+            label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,0);
+        }
+        detail=new AlertDialog.Builder(a,dialogTheme()).setTitle("Fila de sincronização").setView(s).setNegativeButton("Fechar",null).setPositiveButton("Sincronizar",(d,w)->sync.run()).create();detail.show();
+    }
+    private int dialogTheme(){return dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
+    private EditText entryField(LinearLayout p,String title,int type,int max){
+        label(p,title,13,fg,true,3);EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setTextColor(fg);e.setHintTextColor(muted);e.setBackground(shape(surface,12,true));pad(e,12);e.setSaveEnabled(false);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});add(p,e,10);return e;
+    }
+    private Spinner entrySelect(LinearLayout p,String title,String[] options){
+        label(p,title,13,fg,true,3);Spinner s=new Spinner(a);s.setContentDescription(title);s.setMinimumHeight(dp(48));s.setBackground(shape(surface,12,true));
+        ArrayAdapter<String> ad=new ArrayAdapter<String>(a,android.R.layout.simple_spinner_item,options){
+            @Override public View getView(int pos,View v,android.view.ViewGroup parent){TextView t=(TextView)super.getView(pos,v,parent);t.setTextColor(fg);pad(t,10);return t;}
+            @Override public View getDropDownView(int pos,View v,android.view.ViewGroup parent){TextView t=(TextView)super.getDropDownView(pos,v,parent);t.setTextColor(fg);t.setBackgroundColor(surface);return t;}
+        };ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(ad);add(p,s,10);return s;
+    }
+    private void openEntry(){
+        if(!available||editing())return;
+        if(busy){Toast.makeText(a,"Aguarde a sincronização.",Toast.LENGTH_SHORT).show();return;}
+        ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        label(p,"Lançamento avulso • salvo localmente antes do envio",14,muted,false,12);
+        Spinner type=entrySelect(p,"Tipo",new String[]{"Despesa","Receita"});
+        EditText title=entryField(p,"Descrição",InputType.TYPE_CLASS_TEXT,160);title.setHint("Ex.: Supermercado");
+        EditText amount=entryField(p,"Valor (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14);amount.setHint("0,00");
+        EditText category=entryField(p,"Categoria (opcional)",InputType.TYPE_CLASS_TEXT,100);category.setHint("Ex.: Alimentação");
+        Spinner wallet=entrySelect(p,"Carteira",new String[]{"Conta Principal","Vale Alimentação"});
+        Spinner situation=entrySelect(p,"Situação financeira",new String[]{"Pendente","Liquidado"});
+        final LocalDate[] due={LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"))};
+        TextView dateButton=control(p,"Vencimento: "+date(due[0].toString()),()->{},false);
+        dateButton.setOnClickListener(v->{
+            android.app.DatePickerDialog picker=new android.app.DatePickerDialog(a,(view,y,m,d)->{due[0]=LocalDate.of(y,m+1,d);dateButton.setText("Vencimento: "+date(due[0].toString()));},due[0].getYear(),due[0].getMonthValue()-1,due[0].getDayOfMonth());
+            picker.show();
+        });
+        TextView error=label(p,"",13,red,true,4);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Novo lançamento").setView(s).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);
+        entryDialog.show();
+        final AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            NativeDraft draft;
+            try{draft=new NativeDraft(type.getSelectedItemPosition()==0?"expense":"income",situation.getSelectedItemPosition()==0?"pending":"paid",due[0].toString(),amount.getText().toString(),title.getText().toString(),category.getText().toString(),wallet.getSelectedItem().toString());}
+            catch(IllegalArgumentException e){error.setText(e.getMessage());return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);error.setText("Gravando de forma protegida…");
+            saver.save(draft,result->{
+                if(!dialog.isShowing())return;
+                if(result==null){dialog.dismiss();Toast.makeText(a,"Lançamento salvo. Envio automático quando houver conexão.",Toast.LENGTH_LONG).show();}
+                else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}
+            });
+        });
     }
     private final class TabIcon extends View{
         private final int kind;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);private int tint;
