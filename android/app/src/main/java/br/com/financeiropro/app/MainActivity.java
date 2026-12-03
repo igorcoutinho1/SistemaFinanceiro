@@ -188,7 +188,7 @@ public final class MainActivity extends Activity {
                 if(revoked){
                     if(NativeQueue.count(current)>0){
                         JSONObject blocked=current;
-                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");store.write(blocked);}catch(Exception ignored){}
+                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");store.write(blocked);}catch(Exception ignored){}
                         JSONObject protectedState=blocked;
                         post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
                     }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
@@ -203,7 +203,7 @@ public final class MainActivity extends Activity {
     }
     private void showDashboard(String message){
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -222,6 +222,9 @@ public final class MainActivity extends Activity {
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
         });
+    }
+    private void saveWallet(String kind,String source,String destination,String amount,String date,String target,java.util.function.Consumer<String> result){
+        changeQueue(next->NativeQueue.wallet(next,kind,source,destination,amount,date,target),result,true);
     }
     private void saveMutation(String id,long revision,String action,NativeDraft draft,java.util.function.Consumer<String> result){
         changeQueue(next->NativeQueue.mutate(next,id,revision,action,draft),result,true);

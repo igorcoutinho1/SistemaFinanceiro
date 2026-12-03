@@ -95,6 +95,12 @@ final class NativeApi {
             if(page.length()<200)break;
             if(offset>=4800)throw new java.io.IOException("Snapshot limit");
         }
+        JSONObject wallet=null;
+        try{
+            wallet=new JSONObject(request("/rest/v1/rpc/android_wallet_snapshot",token,new JSONObject().put("p_group",group).put("p_before",start.plusMonths(1).toString())));
+            validateWallet(wallet,group,start.plusMonths(1).toString());
+        }catch(HttpFailure ex){if(ex.status!=404)throw ex;}
+        if(wallet==null)state.remove("wallets");else state.put("wallets",wallet);
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
@@ -110,7 +116,15 @@ final class NativeApi {
             if(NativeMutationPolicy.terminal(item.optString("result"))||attempted>=10){remaining.put(item);continue;}
             attempted++;
             try{
-                boolean mutation="mutation".equals(item.optString("kind"));
+                String kind=item.optString("kind","create");
+                if("transfer".equals(kind)||"reverse".equals(kind)){
+                    JSONObject args=new JSONObject(p.toString());String operation=args.getString("p_operation");args.remove("p_operation");
+                    if("transfer".equals(kind))args.put("p_id",operation);
+                    Object result=new org.json.JSONTokener(request("transfer".equals(kind)?"/rest/v1/rpc/phase15_transfer":"/rest/v1/rpc/phase15_reverse_transfer",token,args)).nextValue();
+                    if(!(result instanceof String)||!NativeIdentity.validId((String)result)||("transfer".equals(kind)&&!operation.equals(result)))throw new java.io.IOException("Invalid wallet receipt");
+                    continue;
+                }
+                boolean mutation="mutation".equals(kind);
                 JSONObject receipt=new JSONObject(request(mutation?"/rest/v1/rpc/android_mutate_transaction":"/rest/v1/rpc/android_create_transaction",token,p));
                 if(!p.getString("p_operation").equals(receipt.getString("operation_id"))||receipt.getString("transaction_id").isEmpty())throw new java.io.IOException("Invalid receipt");
                 if(mutation){
@@ -147,8 +161,18 @@ final class NativeApi {
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
+        JSONObject wallet=state.optJSONObject("wallets");if(wallet!=null)validateWallet(wallet,group,LocalDate.parse(state.getString("month")).plusMonths(1).toString());
         if(rows!=null)for(int i=0;i<rows.length();i++)if(!NativeIdentity.sameId(group,rows.getJSONObject(i).optString("financial_group_id")))throw new MembershipFailure();
         for(int i=0;i<q.length();i++)NativeQueue.payload(q.getJSONObject(i),state);
+    }
+    static void validateWallet(JSONObject wallet,String group,String before) throws Exception {
+        if(!NativeIdentity.sameId(group,wallet.optString("group"))||!before.equals(wallet.optString("before")))throw new MembershipFailure();
+        JSONObject balances=wallet.getJSONObject("balances");
+        for(String name:new String[]{"Conta Principal","Vale Alimentação","Cartão de Crédito","Reserva","Caixinhas"})new java.math.BigDecimal(balances.getString(name));
+        new java.math.BigDecimal(wallet.getString("previous"));new java.math.BigDecimal(wallet.getString("consolidated"));
+        JSONArray moves=wallet.getJSONArray("movements");
+        if(moves.length()>300||wallet.getLong("movement_count")<moves.length())throw new java.io.IOException("Invalid wallet snapshot");
+        for(int i=0;i<moves.length();i++){JSONObject row=moves.getJSONObject(i);if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||!NativeIdentity.validId(row.optString("id")))throw new MembershipFailure();}
     }
     static boolean offlineAllowed(JSONObject state,long now){
         if(state==null||state.optBoolean("blocked")||!NativeIdentity.validId(state.optString("user"))||!NativeIdentity.validId(state.optString("group"))||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;

@@ -25,7 +25,7 @@ import java.util.*;
 /** Native shell: stable navigation, independent status updates and cached monthly views. */
 final class NativeUi {
     private static final Locale BR=new Locale("pt","BR");
-    private static final String[] TABS={"Início","Lançamentos","Análises","Mais"};
+    private static final String[] TABS={"Início","Lançamentos","Carteiras","Análises","Mais"};
     private static final String[] FILTERS={"Todos","Receitas","Despesas","Liquidados","Pendentes"};
     private final Activity a;
     private final Runnable sync,logout,checkUpdates;
@@ -34,6 +34,8 @@ final class NativeUi {
     interface MutationSaver {void save(String id,long revision,String action,NativeDraft draft,java.util.function.Consumer<String> result);}
     interface MutationDiscarder {void discard(String operation,java.util.function.Consumer<String> result);}
     private final MutationSaver mutationSaver;private final MutationDiscarder discarder;
+    interface WalletSaver {void save(String kind,String source,String destination,String amount,String date,String target,java.util.function.Consumer<String> result);}
+    private final WalletSaver walletSaver;private JSONObject walletData;
     private JSONObject identity;
     private final Map<NativeFinance.Entry,JSONObject> metadata=new IdentityHashMap<>();
     private JSONArray outbox=new JSONArray();
@@ -47,15 +49,15 @@ final class NativeUi {
     private ListView list;
     private EntryAdapter adapter;
     private AlertDialog detail;
-    private final LinearLayout[] navItems=new LinearLayout[4];
-    private final TextView[] navLabels=new TextView[4];
-    private final TabIcon[] icons=new TabIcon[4];
+    private final LinearLayout[] navItems=new LinearLayout[5];
+    private final TextView[] navLabels=new TextView[5];
+    private final TabIcon[] icons=new TabIcon[5];
     private int selected=0,filter=0,fg,bg,surface,muted,blue,green,red,line;
     private boolean available,busy,dark;
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -115,14 +117,14 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
-        identity=state;
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString();
+        identity=state;walletData=state.optJSONObject("wallets");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString());
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");accountEmail=state.optString("account_email","");familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -147,16 +149,16 @@ final class NativeUi {
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
         for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
-        if(!available&&selected!=3){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
         if(selected==1){transactions();return;}
         LinearLayout p=scrollBody();
-        if(selected==0)home(p);else if(selected==2)analysis(p);else more(p);
+        if(selected==0)home(p);else if(selected==2)wallets(p);else if(selected==3)analysis(p);else more(p);
     }
     private LinearLayout scrollBody(){scroll=new ScrollView(a);scroll.setFillViewport(true);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));LinearLayout p=column();p.setPadding(dp(16),dp(16),dp(16),dp(16));scroll.addView(p,new ScrollView.LayoutParams(-1,-2));return p;}
     private void home(LinearLayout p){
         NativeFinance.Summary s=NativeFinance.summarize(rows);
         label(p,"Visão geral",23,fg,true,4);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
-        LinearLayout hero=card(p,color("#1D4ED8"));label(hero,"Resultado do mês",14,color("#DBEAFE"),false,6);label(hero,money(s.result()),30,Color.WHITE,true,6);label(hero,"Receitas recebidas menos despesas pagas",12,color("#DBEAFE"),false,0);
+        LinearLayout hero=card(p,color("#1D4ED8"));label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
         LinearLayout chart=card(p,surface);label(chart,"Movimentação liquidada",17,fg,true,12);BigDecimal max=s.income.max(s.expense);bar(chart,"Receitas",s.income,max,green);bar(chart,"Despesas",s.expense,max,red);
@@ -164,7 +166,8 @@ final class NativeUi {
         if(rows.isEmpty())label(recent,"Nenhum lançamento neste mês.",14,muted,false,4);
         for(int i=rows.size()-1;i>=Math.max(0,rows.size()-4);i--)add(recent,entryView(rows.get(i)),5);
         control(recent,"Ver todos os lançamentos",()->navigate(1),false);
-        label(p,"Resumo de lançamentos confirmados pelo servidor. Não inclui a fila de envio, saldo inicial, transferências ou saldo real de carteiras.",12,muted,false,0);
+        if(walletData!=null){LinearLayout balances=card(p,surface);label(balances,"Saldos por carteira",17,fg,true,8);renderBalances(balances);control(balances,"Ver carteiras",()->navigate(2),false);}
+        label(p,"Totais confirmados pelo servidor; operações na fila ainda não entram nos valores.",12,muted,false,0);
     }
     private void metric(LinearLayout parent,String name,BigDecimal value,int tint,boolean first){
         LinearLayout c=column();c.setBackground(shape(surface,16,true));pad(c,12);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(first)lp.rightMargin=dp(8);parent.addView(c,lp);label(c,name,12,muted,false,6);label(c,money(value),18,tint,true,0);
@@ -237,6 +240,63 @@ final class NativeUi {
         for(Map.Entry<String,NativeFinance.Summary> e:wallets.entrySet()){LinearLayout w=card(p,surface);NativeFinance.Summary v=e.getValue();label(w,e.getKey(),16,fg,true,6);label(w,"Recebido: "+money(v.income),14,green,false,4);label(w,"Pago: "+money(v.expense),14,red,false,4);label(w,"Despesas pendentes: "+money(v.pendingExpense),13,muted,false,0);}
         label(p,"Os valores representam lançamentos do mês, não o saldo disponível ou limite dos cartões.",12,muted,false,0);
     }
+    private BigDecimal decimal(JSONObject o,String name){return new BigDecimal(o.optString(name));}
+    private void renderBalances(LinearLayout p){
+        JSONObject balances=walletData.optJSONObject("balances");if(balances==null)return;
+        for(String name:new String[]{"Conta Principal","Vale Alimentação","Cartão de Crédito","Reserva","Caixinhas"}){
+            BigDecimal amount=decimal(balances,name);label(p,name+" • "+money(amount),16,amount.signum()<0?red:fg,true,8);
+        }
+    }
+    private boolean reversalQueued(String id){
+        for(int i=0;i<outbox.length();i++){JSONObject item=outbox.optJSONObject(i);if(item==null||!"reverse".equals(item.optString("kind")))continue;JSONObject x=item.optJSONObject("payload");if(x!=null&&id.equals(x.optString("p_id")))return true;}return false;
+    }
+    private void wallets(LinearLayout p){
+        label(p,"Carteiras",23,fg,true,8);
+        if(walletData==null){label(p,"Sincronize após instalar a Fase 34 para carregar os saldos.",14,muted,false,12);control(p,"Sincronizar agora",sync,true);return;}
+        label(p,"Saldos acumulados até o fim de "+monthLabel(),13,muted,false,12);
+        LinearLayout summary=card(p,color("#1D4ED8"));label(summary,"Saldo consolidado",14,color("#DBEAFE"),false,6);label(summary,money(decimal(walletData,"consolidated")),28,Color.WHITE,true,4);label(summary,"Saldo anterior: "+money(decimal(walletData,"previous")),13,color("#DBEAFE"),false,0);
+        LinearLayout balances=card(p,surface);label(balances,"Saldos por carteira",17,fg,true,8);renderBalances(balances);
+        JSONObject b=walletData.optJSONObject("balances");if(b!=null)label(balances,"Conta Principal + Reserva (fora das caixinhas): "+money(decimal(b,"Conta Principal").add(decimal(b,"Reserva"))),13,muted,false,8);
+        control(balances,"Transferir entre carteiras",this::openTransfer,true);
+        label(p,"Movimentações internas",18,fg,true,8);JSONArray moves=walletData.optJSONArray("movements");
+        if(moves==null||moves.length()==0)label(p,"Nenhuma movimentação neste mês.",14,muted,false,8);
+        if(moves!=null)for(int i=0;i<moves.length();i++){
+            JSONObject m=moves.optJSONObject(i);if(m==null)continue;LinearLayout item=card(p,surface);String kind=m.optString("kind");
+            label(item,("invoice_payment".equals(kind)?"Pagamento de fatura":"reversal".equals(kind)?"Estorno":"Transferência")+" • "+money(decimal(m,"amount")),16,fg,true,5);
+            label(item,date(m.optString("movement_date"))+" • "+m.optString("source_wallet")+" → "+m.optString("destination_wallet"),13,muted,false,6);
+            if(m.optBoolean("reversed"))label(item,"Estornada",13,muted,true,0);
+            else if(reversalQueued(m.optString("id")))label(item,"Estorno aguardando sincronização",13,blue,true,0);
+            else if(NativeWalletPolicy.reverse(accountRole,kind,false))control(item,"Estornar transferência",()->confirmReverse(m),false);
+        }
+        if(moves!=null&&walletData.optLong("movement_count")>moves.length())label(p,"Exibindo os 300 movimentos mais recentes.",12,muted,false,8);
+        label(p,"Os valores refletem lançamentos liquidados e movimentos confirmados, não o saldo bancário em tempo real. Cartões, limites e faturas serão acrescentados na próxima etapa.",12,muted,false,0);
+    }
+    private void confirmReverse(JSONObject m){
+        if(!available||busy||editing()||reversalQueued(m.optString("id")))return;
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Estornar transferência?").setMessage("Será registrado um movimento inverso na mesma data, preservando o histórico.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            walletSaver.save("reverse","","","","",m.optString("id"),result->{if(!dialog.isShowing())return;if(result==null)dialog.dismiss();else{dialog.setMessage(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
+        });
+    }
+    private void openTransfer(){
+        if(!available||busy||editing()||walletData==null)return;
+        ScrollView scroll=new ScrollView(a);LinearLayout p=column();pad(p,16);scroll.addView(p);
+        label(p,"Movimentação interna entre Conta Principal e Reserva. O saldo será atualizado após confirmação do servidor.",14,muted,false,10);
+        Spinner direction=entrySelect(p,"Direção",new String[]{"Conta Principal → Reserva","Reserva → Conta Principal"});
+        EditText value=entryField(p,"Valor (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14);
+        final LocalDate[] due={LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"))};
+        TextView dateButton=control(p,"Data: "+date(due[0].toString()),()->{},false);
+        dateButton.setOnClickListener(v->{android.app.DatePickerDialog picker=new android.app.DatePickerDialog(a,(view,y,m,d)->{due[0]=LocalDate.of(y,m+1,d);dateButton.setText("Data: "+date(due[0].toString()));},due[0].getYear(),due[0].getMonthValue()-1,due[0].getDayOfMonth());picker.getDatePicker().setMaxDate(System.currentTimeMillis());picker.show();});
+        TextView error=label(p,"",13,red,true,4);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Nova transferência").setView(scroll).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create();entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String amount;try{amount=NativeWalletPolicy.amount(value.getText().toString()).toPlainString();}catch(IllegalArgumentException ex){error.setText(ex.getMessage());return;}
+            boolean forward=direction.getSelectedItemPosition()==0;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            walletSaver.save("transfer",forward?"Conta Principal":"Reserva",forward?"Reserva":"Conta Principal",amount,due[0].toString(),"",result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Transferência registrada na fila.",Toast.LENGTH_SHORT).show();}else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
+        });
+    }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
@@ -244,7 +304,7 @@ final class NativeUi {
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
-        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Cartões, parcelas, recorrências e comprovantes ficam na versão web.",14,muted,false,0);
+        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Cartões, parcelas, recorrências e comprovantes ainda serão incorporados.",14,muted,false,0);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
     }
@@ -260,7 +320,8 @@ final class NativeUi {
         label(p,"Os totais mostram somente dados confirmados. Alterações e exclusões pendentes não modificam o saldo até a confirmação.",14,muted,false,12);
         for(int i=0;i<outbox.length();i++){
             JSONObject item=outbox.optJSONObject(i);if(item==null)continue;JSONObject x=item.optJSONObject("payload");if(x==null)continue;
-            boolean mutation="mutation".equals(item.optString("kind"));
+            String kind=item.optString("kind","create");boolean mutation="mutation".equals(kind);
+            if("transfer".equals(kind)||"reverse".equals(kind)){LinearLayout c=card(p,surface);label(c,"transfer".equals(kind)?"Transferência • "+x.optString("p_source")+" → "+x.optString("p_destination"):"Estorno de transferência",16,fg,true,5);if("transfer".equals(kind))label(c,money(decimal(x,"p_amount")),16,fg,true,4);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,0);continue;}
             LinearLayout c=card(p,surface);label(c,mutation?("delete".equals(x.optString("p_action"))?"Excluir • ":"Editar • ")+item.optString("label"):x.optString("p_title"),16,fg,true,4);
             if(!mutation)label(c,(x.optString("p_type").equals("income")?"Receita":"Despesa")+" • "+date(x.optString("p_due"))+" • "+x.optString("p_wallet"),13,muted,false,4);
             else if("edit".equals(x.optString("p_action")))label(c,"Nova descrição: "+x.optString("p_title")+" • "+date(x.optString("p_date")),13,muted,false,4);
@@ -337,7 +398,8 @@ final class NativeUi {
         @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);canvas.save();canvas.scale(getWidth()/24f,getHeight()/24f);paint.setColor(tint);paint.setStrokeWidth(1.9f);paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
             if(kind==0){Path p=new Path();p.moveTo(3,11);p.lineTo(12,3);p.lineTo(21,11);p.lineTo(19,11);p.lineTo(19,21);p.lineTo(14,21);p.lineTo(14,15);p.lineTo(10,15);p.lineTo(10,21);p.lineTo(5,21);p.lineTo(5,11);p.close();canvas.drawPath(p,paint);}
             else if(kind==1){for(int y=5;y<=19;y+=7){canvas.drawCircle(4,y,1,paint);canvas.drawLine(8,y,21,y,paint);}}
-            else if(kind==2){canvas.drawLine(3,21,21,21,paint);canvas.drawLine(6,17,6,10,paint);canvas.drawLine(12,17,12,4,paint);canvas.drawLine(18,17,18,7,paint);}
+            else if(kind==2){canvas.drawRoundRect(3,5,21,19,3,3,paint);canvas.drawLine(3,10,21,10,paint);canvas.drawLine(6,15,10,15,paint);}
+            else if(kind==3){canvas.drawLine(3,21,21,21,paint);canvas.drawLine(6,17,6,10,paint);canvas.drawLine(12,17,12,4,paint);canvas.drawLine(18,17,18,7,paint);}
             else{for(int y=6;y<=18;y+=6)canvas.drawLine(4,y,20,y,paint);}canvas.restore();}
     }
 }
