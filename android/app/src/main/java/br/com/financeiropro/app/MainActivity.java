@@ -31,6 +31,10 @@ public final class MainActivity extends Activity {
     private TextView status;
     private Button action,logout;
     private EditText email,password;
+    private TextView passwordToggle;
+    private ProgressBar authProgress;
+    private boolean passwordVisible;
+    private final NativePassword hiddenPassword=new NativePassword();
     private int fg,bg,muted;
     private NativeUi dashboard;
     private NativeUpdater updater;
@@ -57,7 +61,7 @@ public final class MainActivity extends Activity {
         if(store.exists())showLocked();else showLogin("");
     }
     @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();}
-    @Override protected void onPause(){foreground=false;handler.removeCallbacks(tick);super.onPause();}
+    @Override protected void onPause(){setPasswordVisible(false);foreground=false;handler.removeCallbacks(tick);super.onPause();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);worker.shutdown();if(updater!=null)updater.close();super.onDestroy();}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private boolean network(){
@@ -66,18 +70,32 @@ public final class MainActivity extends Activity {
         return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
     private boolean deviceSecure(){return ((KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isDeviceSecure();}
+    private android.graphics.drawable.GradientDrawable authShape(int fill,int stroke,int radius){
+        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;
+    }
     private void screen(String subtitle){
-        dashboard=null;
+        dashboard=null;passwordVisible=false;passwordToggle=null;authProgress=null;
         boolean dark=NativeUi.isDark(this);
         fg=Color.parseColor(dark?"#F1F5F9":"#172033");bg=Color.parseColor(dark?"#101827":"#F4F5F7");muted=Color.parseColor(dark?"#B8C3D5":"#526078");
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
-        scroll.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
-        layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(20),dp(24),dp(20),dp(24));
-        scroll.addView(layout,new ScrollView.LayoutParams(-1,-2));setContentView(scroll);scroll.requestApplyInsets();
-        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_financeiro);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(64),dp(64));lp.bottomMargin=dp(12);layout.addView(logo,lp);
-        TextView brand=label(layout,"Financeiro PRO",28,fg);brand.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);
-        label(layout,subtitle,15,muted);
-        status=label(layout,"",14,muted);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        int card=Color.parseColor(dark?"#1C2738":"#FFFFFF"),border=Color.parseColor(dark?"#334155":"#DFE6EF");
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);scroll.setClipToPadding(false);
+        scroll.setOnApplyWindowInsetsListener((v,i)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets safe=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());v.setPadding(safe.left,safe.top,safe.right,safe.bottom);}
+            else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
+        });
+        FrameLayout center=new FrameLayout(this);center.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(center,new ScrollView.LayoutParams(-1,-2));
+        layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(24),dp(20),dp(24),dp(22));layout.setBackground(authShape(card,border,18));layout.setElevation(dp(3));
+        final LinearLayout authCard=layout;
+        center.addView(authCard,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
+        center.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int target=Math.min(dp(430),Math.max(1,r-l-center.getPaddingLeft()-center.getPaddingRight()));if(authCard.getLayoutParams().width!=target){android.view.ViewGroup.LayoutParams lp=authCard.getLayoutParams();lp.width=target;authCard.setLayoutParams(lp);}});
+        TextView theme=label(layout,dark?"Tema claro":"Tema escuro",13,Color.parseColor(dark?"#93C5FD":"#1D4ED8"));theme.setGravity(android.view.Gravity.END);theme.setMinHeight(dp(44));theme.setFocusable(true);
+        theme.setOnClickListener(v->{if(busy)return;String typedEmail=email==null?"":email.getText().toString();boolean loginScreen=email!=null;getSharedPreferences("native_appearance",MODE_PRIVATE).edit().putInt("theme",dark?1:2).apply();if(loginScreen){showLogin("Tema alterado. Digite novamente a senha.");email.setText(typedEmail);}else showLocked();});
+        NativeLoginMark logo=new NativeLoginMark(this);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(76),dp(76));lp.gravity=android.view.Gravity.CENTER_HORIZONTAL;lp.bottomMargin=dp(12);layout.addView(logo,lp);
+        TextView brand=label(layout,"Financeiro PRO",28,Color.parseColor(dark?"#93C5FD":"#1D4ED8"));brand.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);brand.setGravity(android.view.Gravity.CENTER);
+        label(layout,subtitle,14,muted).setGravity(android.view.Gravity.CENTER);
+        authProgress=new ProgressBar(this);LinearLayout.LayoutParams progressParams=new LinearLayout.LayoutParams(dp(32),dp(32));progressParams.gravity=android.view.Gravity.CENTER_HORIZONTAL;layout.addView(authProgress,progressParams);authProgress.setVisibility(View.GONE);
+        status=label(layout,"",14,muted);status.setGravity(android.view.Gravity.CENTER);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        layout.setFocusableInTouchMode(true);setContentView(scroll);layout.requestFocus();scroll.requestApplyInsets();
         action=null;logout=null;email=null;password=null;
     }
     private TextView label(LinearLayout parent,String text,int size,int color){
@@ -87,17 +105,32 @@ public final class MainActivity extends Activity {
         Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(52));b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#1D4ED8")));b.setTextColor(Color.WHITE);b.setOnClickListener(v->run.run());layout.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;
     }
     private EditText field(String hint,int type){
-        EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setTextColor(fg);e.setHintTextColor(muted);e.setSaveEnabled(false);layout.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;
+        EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setInputType(type);e.setTextColor(fg);e.setHintTextColor(muted);e.setSaveEnabled(false);e.setMinHeight(dp(50));e.setPadding(dp(12),dp(8),dp(12),dp(8));e.setBackground(authShape(bg,Color.parseColor(NativeUi.isDark(this)?"#475569":"#CBD5E1"),10));return e;
+    }
+    private void setPasswordVisible(boolean visible){
+        if(password==null)return;
+        passwordVisible=visible;int start=password.getSelectionStart(),end=password.getSelectionEnd();
+        password.setTransformationMethod(visible?android.text.method.SingleLineTransformationMethod.getInstance():hiddenPassword);
+        int size=password.length();if(start>=0&&end>=0)password.setSelection(Math.min(start,size),Math.min(end,size));
+        if(passwordToggle!=null){passwordToggle.setText(visible?"Ocultar":"Mostrar");passwordToggle.setContentDescription(visible?"Ocultar senha":"Mostrar senha");}
     }
     private void showLogin(String message){
-        unlocked=false;screen("Sua vida financeira, em um só lugar • "+BuildConfig.VERSION_NAME);status.setText(message);
-        email=field("E-mail",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        password=field("Senha",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        unlocked=false;screen("Organize suas finanças, juntos.");status.setText(message);
+        label(layout,"E-mail",14,fg);email=field("seu@email.com",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);layout.addView(email,new LinearLayout.LayoutParams(-1,-2));
+        label(layout,"Senha",14,fg);LinearLayout passRow=new LinearLayout(this);passRow.setOrientation(LinearLayout.HORIZONTAL);passRow.setGravity(android.view.Gravity.CENTER_VERTICAL);layout.addView(passRow,new LinearLayout.LayoutParams(-1,-2));
+        password=field("Sua senha",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setTypeface(android.graphics.Typeface.DEFAULT);passRow.addView(password,new LinearLayout.LayoutParams(0,-2,1));
+        passwordToggle=new TextView(this);passwordToggle.setTextColor(Color.parseColor(NativeUi.isDark(this)?"#93C5FD":"#1D4ED8"));passwordToggle.setTextSize(13);passwordToggle.setGravity(android.view.Gravity.CENTER);passwordToggle.setMinHeight(dp(48));passwordToggle.setPadding(dp(10),0,0,0);passwordToggle.setFocusable(true);passRow.addView(passwordToggle,new LinearLayout.LayoutParams(-2,-2));passwordToggle.setOnClickListener(v->{if(!busy)setPasswordVisible(!passwordVisible);});setPasswordVisible(false);
+        TextView forgot=label(layout,"Esqueceu a senha?",13,Color.parseColor(NativeUi.isDark(this)?"#93C5FD":"#1D4ED8"));forgot.setGravity(android.view.Gravity.END);forgot.setMinHeight(dp(44));forgot.setOnClickListener(v->recoverPassword());
         email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
         action=button("Entrar",()->login());
         button("Verificar atualizações",()->updater.check(true));
         if(state!=null&&NativeQueue.count(state)>0)button("Descartar fila local e trocar de conta",()->confirmLogout());
-        label(layout,"Use sua própria conta do Financeiro PRO. O acesso à família é consultado no servidor. Para criar conta ou aceitar convite familiar, use a versão web. Primeiro acesso exige internet e bloqueio de tela.",14,muted);
+        label(layout,"Use sua própria conta. Primeiro acesso requer internet e bloqueio de tela. Cadastro e convites ainda pela web.",12,muted).setGravity(android.view.Gravity.CENTER);
+        label(layout,BuildConfig.VERSION_NAME+" • Acesso protegido",12,muted).setGravity(android.view.Gravity.CENTER);
+    }
+    private void recoverPassword(){
+        if(busy||email==null)return;String address=email.getText().toString().trim();if(!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()){status.setText("Informe seu e-mail cadastrado.");return;}if(!network()){status.setText("Conecte-se para solicitar a recuperação.");return;}
+        setPasswordVisible(false);setBusy(true);status.setText("Solicitando recuperação…");worker.execute(()->{try{api.recover(address);post(()->{setBusy(false);status.setText("Se houver uma conta para este e-mail, você receberá instruções para redefinir a senha.");});}catch(Exception ex){post(()->{setBusy(false);status.setText("Não foi possível solicitar a recuperação. Tente novamente.");});}});
     }
     private void showLocked(){
         screen("Dados locais protegidos");status.setText("Confirme o bloqueio de tela para abrir sua última sessão.");
@@ -124,7 +157,7 @@ public final class MainActivity extends Activity {
         if(!network()){status.setText("Conecte-se à internet para o primeiro login.");return;}
         String user=email.getText().toString().trim(),pass=password.getText().toString();
         if(user.isEmpty()||pass.isEmpty()){status.setText("Informe e-mail e senha.");return;}
-        password.setText("");setBusy(true);status.setText("Autenticando…");
+        setPasswordVisible(false);password.setText("");setBusy(true);status.setText("Autenticando…");
         JSONObject retained=state;
         worker.execute(()->{
             try{JSONObject s=api.login(user,pass);
@@ -171,7 +204,7 @@ public final class MainActivity extends Activity {
     private void showDashboard(String message){
         if(dashboard==null){
             dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation);
-            action=null;logout=null;email=null;password=null;status=null;
+            action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
         dashboard.update(state,NativeQueue.count(state)>0&&message.equals("Sincronizado")?"Há lançamentos aguardando envio":message,busy);
@@ -223,6 +256,6 @@ public final class MainActivity extends Activity {
                 });
             }).show();
     }
-    private void setBusy(boolean value){busy=value;if(dashboard!=null)dashboard.setBusy(value);if(action!=null)action.setEnabled(!value);if(logout!=null)logout.setEnabled(!value);}
+    private void setBusy(boolean value){busy=value;if(authProgress!=null)authProgress.setVisibility(value?View.VISIBLE:View.GONE);if(email!=null)email.setEnabled(!value);if(password!=null)password.setEnabled(!value);if(passwordToggle!=null)passwordToggle.setEnabled(!value);if(dashboard!=null)dashboard.setBusy(value);if(action!=null)action.setEnabled(!value);if(logout!=null)logout.setEnabled(!value);}
     private void post(Runnable r){handler.post(()->{if(!isFinishing()&&!isDestroyed())r.run();});}
 }

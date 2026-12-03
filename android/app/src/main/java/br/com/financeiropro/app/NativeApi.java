@@ -46,6 +46,7 @@ final class NativeApi {
             }
         } finally {c.disconnect();}
     }
+    void recover(String email) throws Exception {request("/auth/v1/recover?redirect_to=https%3A%2F%2Ffinancesfamily.vercel.app%2Fsuccess.html",null,new JSONObject().put("email",email));}
     JSONObject login(String email,String password) throws Exception {
         JSONObject session = new JSONObject(request("/auth/v1/token?grant_type=password",null,new JSONObject().put("email",email).put("password",password)));
         JSONObject state=new JSONObject().put("user",uuid(session.getJSONObject("user").getString("id")))
