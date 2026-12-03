@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store=new NativeStore(this);
-        updater=new NativeUpdater(this,this::network,()->foreground&&!busy);
+        updater=new NativeUpdater(this,this::network,()->foreground&&!busy&&(dashboard==null||!dashboard.editing()));
         if(store.exists())showLocked();else showLogin("");
     }
     @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();}
@@ -97,7 +97,7 @@ public final class MainActivity extends Activity {
         action=button("Entrar",()->login());
         button("Verificar atualizações",()->updater.check(true));
         if(state!=null&&NativeQueue.count(state)>0)button("Descartar fila local e trocar de conta",()->confirmLogout());
-        label(layout,"Primeiro acesso exige internet e bloqueio de tela configurado. Use sua conta existente.",14,muted);
+        label(layout,"Use sua própria conta do Financeiro PRO. O acesso à família é consultado no servidor. Para criar conta ou aceitar convite familiar, use a versão web. Primeiro acesso exige internet e bloqueio de tela.",14,muted);
     }
     private void showLocked(){
         screen("Dados locais protegidos");status.setText("Confirme o bloqueio de tela para abrir sua última sessão.");
@@ -129,7 +129,7 @@ public final class MainActivity extends Activity {
         worker.execute(()->{
             try{JSONObject s=api.login(user,pass);
                 if(NativeQueue.count(retained)>0){
-                    if(!s.getString("user").equals(retained.getString("user")))throw new NativeApi.MembershipFailure();
+                    if(!NativeIdentity.sameId(s.optString("user"),retained.optString("user")))throw new NativeApi.MembershipFailure();
                     s.put("group",retained.getString("group")).put("outbox",NativeQueue.items(retained));
                 }
                 api.synchronize(s,store);post(()->{state=s;unlocked=true;connected=true;lastAttempt=System.currentTimeMillis();setBusy(false);showDashboard("Sincronizado");});}
@@ -155,7 +155,7 @@ public final class MainActivity extends Activity {
                 if(revoked){
                     if(NativeQueue.count(current)>0){
                         JSONObject blocked=current;
-                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());store.write(blocked);}catch(Exception ignored){}
+                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");store.write(blocked);}catch(Exception ignored){}
                         JSONObject protectedState=blocked;
                         post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
                     }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
@@ -173,6 +173,7 @@ public final class MainActivity extends Activity {
             dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft);
             action=null;logout=null;email=null;password=null;status=null;
         }
+        if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
         dashboard.update(state,NativeQueue.count(state)>0&&message.equals("Sincronizado")?"Há lançamentos aguardando envio":message,busy);
         updater.check(false);
     }

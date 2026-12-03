@@ -18,7 +18,8 @@ final class NativeQueue {
     }
     static JSONObject payload(JSONObject item,JSONObject state) throws Exception {
         JSONObject p=item.getJSONObject("payload");
-        if(!state.getString("user").equals(item.getString("owner"))||!state.getString("group").equals(p.getString("p_group")))throw new NativeApi.MembershipFailure();
+        if(!NativeIdentity.owned(state.optString("user"),state.optString("group"),item.optString("owner"),p.optString("p_group")))throw new NativeApi.MembershipFailure();
+        if(!NativeIdentity.validId(p.optString("p_operation")))throw new NativeApi.MembershipFailure();
         return p;
     }
 }

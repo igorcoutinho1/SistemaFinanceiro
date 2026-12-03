@@ -47,7 +47,7 @@ final class NativeUi {
     private final TabIcon[] icons=new TabIcon[4];
     private int selected=0,filter=0,fg,bg,surface,muted,blue,green,red,line;
     private boolean available,busy,dark;
-    private String query="",key="",message="",month="",member="";
+    private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
     NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;buildShell();}
@@ -110,15 +110,15 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString();
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString();
         boolean changed=!available||!key.equals(nextKey);
-        available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");updateSubtitle();setStatus(message);
+        available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");accountEmail=state.optString("account_email","");familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
         key=nextKey;List<NativeFinance.Entry> next=new ArrayList<>();
         for(int i=0;i<data.length();i++){JSONObject r=data.optJSONObject(i);if(r==null)continue;
@@ -149,7 +149,7 @@ final class NativeUi {
     private LinearLayout scrollBody(){scroll=new ScrollView(a);scroll.setFillViewport(true);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));LinearLayout p=column();p.setPadding(dp(16),dp(16),dp(16),dp(16));scroll.addView(p,new ScrollView.LayoutParams(-1,-2));return p;}
     private void home(LinearLayout p){
         NativeFinance.Summary s=NativeFinance.summarize(rows);
-        label(p,"Visão geral",23,fg,true,4);control(p,"+ Novo lançamento",this::openEntry,true);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
+        label(p,"Visão geral",23,fg,true,4);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
         LinearLayout hero=card(p,color("#1D4ED8"));label(hero,"Resultado do mês",14,color("#DBEAFE"),false,6);label(hero,money(s.result()),30,Color.WHITE,true,6);label(hero,"Receitas recebidas menos despesas pagas",12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
@@ -211,7 +211,8 @@ final class NativeUi {
     }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
-        LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,false,4);label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
+        LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
+        if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});

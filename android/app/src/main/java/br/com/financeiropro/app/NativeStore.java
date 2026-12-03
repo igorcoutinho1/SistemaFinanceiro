@@ -42,9 +42,12 @@ final class NativeStore {
         if (bytes.length < 29 || bytes.length > MAX || bytes[0] != 1) throw new java.io.IOException("Invalid cache");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Arrays.copyOfRange(bytes,1,13)));
-        return new JSONObject(new String(cipher.doFinal(bytes,13,bytes.length-13),StandardCharsets.UTF_8));
+        JSONObject state=new JSONObject(new String(cipher.doFinal(bytes,13,bytes.length-13),StandardCharsets.UTF_8));
+        NativeApi.validateOwnership(state);
+        return state;
     }
     void write(JSONObject value) throws Exception {
+        NativeApi.validateOwnership(value);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,key(true));
         byte[] encrypted = cipher.doFinal(value.toString().getBytes(StandardCharsets.UTF_8));

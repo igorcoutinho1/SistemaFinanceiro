@@ -70,9 +70,13 @@ final class NativeApi {
     void synchronize(JSONObject state,NativeStore store) throws Exception {
         refreshIfNeeded(state,store);
         String token=state.getString("access"),user=uuid(state.getString("user"));
+        // Ask Auth for the actual bearer identity, not merely the cached login response.
+        JSONObject authUser=new JSONObject(request("/auth/v1/user",token,null));
+        if(!NativeIdentity.sameId(user,authUser.optString("id")))throw new MembershipFailure();
         JSONObject member=membership(token,user);
-        String group=uuid(member.getString("financial_group_id"));
-        if(state.has("group")&&!group.equals(state.getString("group")))throw new MembershipFailure();
+        String group=member.optString("financial_group_id");
+        if(!NativeIdentity.membership(user,member.optString("user_id"),state.has("group")?state.optString("group"):null,group,member.optString("role")))throw new MembershipFailure();
+        validateOwnership(state);
         // Revalidate the original owner and group before any financial write.
         JSONArray remaining=flushQueue(state,token);
         LocalDate start=LocalDate.now(ZoneId.of("America/Sao_Paulo")).withDayOfMonth(1);
@@ -92,8 +96,9 @@ final class NativeApi {
         }
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
-        if(!group.equals(uuid(end.getString("financial_group_id"))))throw new MembershipFailure();
+        if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
         state.put("group",group).put("label",end.optString("member_label","Integrante"))
+            .put("account_email",authUser.optString("email","")).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
     }
@@ -120,11 +125,23 @@ final class NativeApi {
         JSONArray memberships=new JSONArray(request("/rest/v1/memberships?select=user_id,financial_group_id,role,member_label&user_id=eq."+user,token,null));
         if(memberships.length()!=1)throw new MembershipFailure();
         JSONObject m=memberships.getJSONObject(0);
-        if(!user.equals(uuid(m.getString("user_id")))||!("admin".equals(m.getString("role"))||"member".equals(m.getString("role"))))throw new MembershipFailure();
+        if(!NativeIdentity.membership(user,m.optString("user_id"),null,m.optString("financial_group_id"),m.optString("role")))throw new MembershipFailure();
         return m;
     }
+    static void validateOwnership(JSONObject state) throws Exception {
+        String user=state.optString("user"),group=state.optString("group");
+        if(!NativeIdentity.validId(user))throw new MembershipFailure();
+        JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
+        if(!state.has("group")){
+            if((rows!=null&&rows.length()>0)||q.length()>0)throw new MembershipFailure();
+            return;
+        }
+        if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
+        if(rows!=null)for(int i=0;i<rows.length();i++)if(!NativeIdentity.sameId(group,rows.getJSONObject(i).optString("financial_group_id")))throw new MembershipFailure();
+        for(int i=0;i<q.length();i++)NativeQueue.payload(q.getJSONObject(i),state);
+    }
     static boolean offlineAllowed(JSONObject state,long now){
-        if(state==null||state.optBoolean("blocked")||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;
+        if(state==null||state.optBoolean("blocked")||!NativeIdentity.validId(state.optString("user"))||!NativeIdentity.validId(state.optString("group"))||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;
         long last=state.optLong("validated",0);
         return last>0&&now>=last&&now-last<=OFFLINE_LIMIT;
     }
