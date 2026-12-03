@@ -21,13 +21,13 @@ adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log
 if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then exit 1; fi
 # Upgrade in place: no uninstall or pm clear between versions.
 adb shell dumpsys package "$pkg" > startup-diagnostics/before-upgrade.txt
-grep -E 'versionCode=9([[:space:]]|$)' startup-diagnostics/before-upgrade.txt
+grep -E 'versionCode=10([[:space:]]|$)' startup-diagnostics/before-upgrade.txt
 grep -m1 'firstInstallTime=' startup-diagnostics/before-upgrade.txt > startup-diagnostics/first-install-before.txt
 adb shell am force-stop "$pkg"
-adb install -r dist/Financeiro-PRO-1.3.0-beta.apk
+adb install -r dist/Financeiro-PRO-1.4.0-beta.apk
 adb shell dumpsys package "$pkg" > startup-diagnostics/after-upgrade.txt
-grep -E 'versionCode=10([[:space:]]|$)' startup-diagnostics/after-upgrade.txt
-grep -F 'versionName=1.3.0-beta' startup-diagnostics/after-upgrade.txt
+grep -E 'versionCode=11([[:space:]]|$)' startup-diagnostics/after-upgrade.txt
+grep -F 'versionName=1.4.0-beta' startup-diagnostics/after-upgrade.txt
 grep -m1 'firstInstallTime=' startup-diagnostics/after-upgrade.txt > startup-diagnostics/first-install-after.txt
 cmp startup-diagnostics/first-install-before.txt startup-diagnostics/first-install-after.txt
 adb logcat -c
@@ -39,6 +39,8 @@ adb shell uiautomator dump /sdcard/native-ui.xml
 adb pull /sdcard/native-ui.xml startup-diagnostics/upgrade-ui.xml
 grep -F 'Entrar' startup-diagnostics/upgrade-ui.xml
 grep -F 'Financeiro PRO' startup-diagnostics/upgrade-ui.xml
+grep -F 'Mostrar senha' startup-diagnostics/upgrade-ui.xml
+grep -F 'password="true"' startup-diagnostics/upgrade-ui.xml
 adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log
 if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then exit 1; fi
-echo 'PASS: official 1.2.1 to 1.3.0 in-place upgrade and offline startup on API 36. No real account or in-app installer tested.'
+echo 'PASS: official 1.3.0 to 1.4.0 in-place upgrade and offline startup on API 36. No real account or in-app installer tested.'
