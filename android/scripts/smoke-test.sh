@@ -4,7 +4,7 @@ pkg=br.com.financeiropro.app.nativebeta
 mkdir -p startup-diagnostics
 trap 'adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log 2>&1 || true; adb shell svc wifi enable || true; adb shell svc data enable || true' EXIT
 test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36
-adb install -r dist/Financeiro-PRO-1.1.2-beta.apk
+adb install -r previous-release/previous.apk
 adb shell input keyevent 82
 adb logcat -c
 adb shell svc wifi disable
@@ -19,4 +19,26 @@ grep -F 'Entrar' startup-diagnostics/native-ui.xml
 grep -F 'Financeiro PRO' startup-diagnostics/native-ui.xml
 adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log
 if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then exit 1; fi
-echo 'PASS: native login screen launches without network on API 36. No real account tested.'
+# Upgrade in place: no uninstall or pm clear between versions.
+adb shell dumpsys package "$pkg" > startup-diagnostics/before-upgrade.txt
+grep -E 'versionCode=6([[:space:]]|$)' startup-diagnostics/before-upgrade.txt
+grep -m1 'firstInstallTime=' startup-diagnostics/before-upgrade.txt > startup-diagnostics/first-install-before.txt
+adb shell am force-stop "$pkg"
+adb install -r dist/Financeiro-PRO-1.1.3-beta.apk
+adb shell dumpsys package "$pkg" > startup-diagnostics/after-upgrade.txt
+grep -E 'versionCode=7([[:space:]]|$)' startup-diagnostics/after-upgrade.txt
+grep -F 'versionName=1.1.3-beta' startup-diagnostics/after-upgrade.txt
+grep -m1 'firstInstallTime=' startup-diagnostics/after-upgrade.txt > startup-diagnostics/first-install-after.txt
+cmp startup-diagnostics/first-install-before.txt startup-diagnostics/first-install-after.txt
+adb logcat -c
+adb shell am start -W -n "$pkg/br.com.financeiropro.app.MainActivity" | tee startup-diagnostics/upgrade-start.txt
+grep -q 'Status: ok' startup-diagnostics/upgrade-start.txt
+sleep 4
+adb shell pidof "$pkg"
+adb shell uiautomator dump /sdcard/native-ui.xml
+adb pull /sdcard/native-ui.xml startup-diagnostics/upgrade-ui.xml
+grep -F 'Entrar' startup-diagnostics/upgrade-ui.xml
+grep -F 'Financeiro PRO' startup-diagnostics/upgrade-ui.xml
+adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log
+if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then exit 1; fi
+echo 'PASS: official 1.1.2 to 1.1.3 in-place upgrade and offline startup on API 36. No real account or in-app installer tested.'
