@@ -35,7 +35,9 @@ final class NativeUi {
     interface MutationDiscarder {void discard(String operation,java.util.function.Consumer<String> result);}
     private final MutationSaver mutationSaver;private final MutationDiscarder discarder;
     interface WalletSaver {void save(String kind,String source,String destination,String amount,String date,String target,java.util.function.Consumer<String> result);}
-    private final WalletSaver walletSaver;private JSONObject walletData;
+    private final WalletSaver walletSaver;private JSONObject walletData,cardData;
+    interface CardSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
+    private final CardSaver cardSaver;
     private JSONObject identity;
     private final Map<NativeFinance.Entry,JSONObject> metadata=new IdentityHashMap<>();
     private JSONArray outbox=new JSONArray();
@@ -57,7 +59,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -117,16 +119,16 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
-        identity=state;walletData=state.optJSONObject("wallets");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString());
+        identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString());
         boolean changed=!available||!key.equals(nextKey);
-        available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");member=state.optString("label","Integrante");accountEmail=state.optString("account_email","");familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
+        available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
         key=nextKey;metadata.clear();List<NativeFinance.Entry> next=new ArrayList<>();
         for(int i=0;i<data.length();i++){JSONObject r=data.optJSONObject(i);if(r==null)continue;
@@ -258,6 +260,7 @@ final class NativeUi {
         LinearLayout balances=card(p,surface);label(balances,"Saldos por carteira",17,fg,true,8);renderBalances(balances);
         JSONObject b=walletData.optJSONObject("balances");if(b!=null)label(balances,"Conta Principal + Reserva (fora das caixinhas): "+money(decimal(b,"Conta Principal").add(decimal(b,"Reserva"))),13,muted,false,8);
         control(balances,"Transferir entre carteiras",this::openTransfer,true);
+        renderCards(p);
         label(p,"Movimentações internas",18,fg,true,8);JSONArray moves=walletData.optJSONArray("movements");
         if(moves==null||moves.length()==0)label(p,"Nenhuma movimentação neste mês.",14,muted,false,8);
         if(moves!=null)for(int i=0;i<moves.length();i++){
@@ -269,7 +272,69 @@ final class NativeUi {
             else if(NativeWalletPolicy.reverse(accountRole,kind,false))control(item,"Estornar transferência",()->confirmReverse(m),false);
         }
         if(moves!=null&&walletData.optLong("movement_count")>moves.length())label(p,"Exibindo os 300 movimentos mais recentes.",12,muted,false,8);
-        label(p,"Os valores refletem lançamentos liquidados e movimentos confirmados, não o saldo bancário em tempo real. Cartões, limites e faturas serão acrescentados na próxima etapa.",12,muted,false,0);
+        label(p,"Os valores refletem lançamentos liquidados e movimentos confirmados, não o saldo bancário em tempo real. Limites estimados a partir dos registros. Compras e pagamentos de faturas serão acrescentados na próxima etapa.",12,muted,false,0);
+    }
+    private boolean cardQueued(String id){
+        for(int i=0;i<outbox.length();i++){JSONObject item=outbox.optJSONObject(i);if(item==null||!"card".equals(item.optString("kind")))continue;JSONObject x=item.optJSONObject("payload");if(x!=null&&id.equals(x.optString("p_id")))return true;}return false;
+    }
+    private void renderCards(LinearLayout p){
+        label(p,"Cartões de crédito",18,fg,true,8);
+        if(cardData==null){label(p,"Sincronize após instalar a Fase 35 para consultar os cartões.",13,muted,false,12);return;}
+        JSONArray cards=cardData.optJSONArray("cards");JSONObject overview=cardData.optJSONObject("overview");JSONArray metrics=overview.optJSONArray("cards");
+        if("admin".equals(accountRole))control(p,"+ Cadastrar cartão",()->openCard(null),true);
+        if(cards.length()==0)label(p,"Nenhum cartão cadastrado.",14,muted,false,8);
+        BigDecimal usedTotal=BigDecimal.ZERO,limits=BigDecimal.ZERO,knownUsed=BigDecimal.ZERO;int known=0;
+        Map<String,JSONObject> byId=new HashMap<>();
+        for(int i=0;i<metrics.length();i++){JSONObject c=metrics.optJSONObject(i);byId.put(c.optString("id"),c);}
+        for(int i=0;i<cards.length();i++){
+            JSONObject c=cards.optJSONObject(i),v=byId.get(c.optString("id"));if(v==null)continue;
+            BigDecimal used=decimal(v,"used");BigDecimal limit=c.isNull("credit_limit")?null:decimal(c,"credit_limit");usedTotal=usedTotal.add(used);if(limit!=null){known++;limits=limits.add(limit);knownUsed=knownUsed.add(used);}
+            LinearLayout item=card(p,surface);label(item,c.optString("bank_name")+" · "+c.optString("card_name"),17,fg,true,5);
+            label(item,"Fechamento: "+(c.isNull("closing_day")?"—":c.optString("closing_day"))+" • Vencimento: "+(c.isNull("due_day")?"—":c.optString("due_day"))+" • "+(c.optBoolean("active")?"Ativo":"Inativo"),13,muted,false,8);
+            label(item,"Limite utilizado: "+money(used),16,fg,true,5);
+            if(limit!=null){
+                BigDecimal available=limit.subtract(used),pct=NativeCardPolicy.percent(used,limit);int alert=c.optInt("alert_percent",80);String state=NativeCardPolicy.status(used,limit,alert);
+                label(item,"Limite cadastrado: "+money(limit),14,fg,false,4);label(item,"Disponível estimado: "+money(available),16,available.signum()<0?red:green,true,5);
+                bar(item,"Utilização "+pct.toPlainString().replace('.',',')+"%",used,limit,"Dentro do limite".equals(state)?blue:red);
+                label(item,state+" • Alerta em "+alert+"%",13,"Dentro do limite".equals(state)?muted:red,true,8);
+            }else label(item,"Limite não informado",13,muted,false,8);
+            label(item,"Em atraso: "+money(decimal(v,"overdue")),14,fg,false,4);label(item,"Até o fim do mês (não vencidas): "+money(decimal(v,"current_due")),14,fg,false,4);label(item,"Meses futuros: "+money(decimal(v,"future")),14,fg,false,4);
+            if(decimal(v,"undated").signum()>0)label(item,"Sem vencimento: "+money(decimal(v,"undated")),13,muted,false,4);
+            if(decimal(v,"after_horizon").signum()>0)label(item,"Após seis meses seguintes: "+money(decimal(v,"after_horizon")),13,muted,false,4);
+            label(item,v.optInt("pending_count")+" compra(s)/parcela(s) pendente(s)",13,muted,false,5);
+            control(item,"Histórico e próximas faturas",()->showCardHistory(v,overview.optString("month")),false);
+            if(cardQueued(c.optString("id")))label(item,"Configuração aguardando sincronização",13,blue,true,0);
+            else if("admin".equals(accountRole))control(item,"Editar cartão",()->openCard(c),false);
+        }
+        LinearLayout summary=card(p,surface);label(summary,"Resumo dos cartões",17,fg,true,6);label(summary,"Compromissos: "+money(usedTotal),15,fg,true,5);
+        label(summary,"Limites informados: "+(known==0?"Não informado":money(limits)),14,fg,false,4);label(summary,"Disponível nos cartões com limite: "+(known==0?"Não informado":money(limits.subtract(knownUsed))),14,fg,false,4);
+        if(known<cards.length())label(summary,"Disponível consolidado parcial: "+(cards.length()-known)+" cartão(ões) sem limite.",13,muted,false,4);
+        BigDecimal legacy=decimal(overview,"unassigned_pending");if(legacy.signum()>0)label(summary,"Compras antigas sem cartão vinculado: "+money(legacy)+" (fora dos limites individuais).",13,muted,false,4);
+        label(summary,"Posição dos registros: "+date(overview.optString("today"))+" • Não representa consulta ao banco.",12,muted,false,0);
+    }
+    private void showCardHistory(JSONObject v,String month){
+        if(!available)return;ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        label(p,"Valores por vencimento e situação atual, não histórico do limite bancário.",13,muted,false,12);
+        JSONArray history=v.optJSONArray("months");Map<String,JSONObject> byMonth=new HashMap<>();if(history!=null)for(int i=0;i<history.length();i++){JSONObject r=history.optJSONObject(i);if(r!=null)byMonth.put(r.optString("month"),r);}
+        try{java.time.YearMonth start=java.time.YearMonth.parse(month).minusMonths(5);for(int i=0;i<12;i++){String key=start.plusMonths(i).toString();JSONObject r=byMonth.get(key);BigDecimal paid=r==null?BigDecimal.ZERO:decimal(r,"paid"),pending=r==null?BigDecimal.ZERO:decimal(r,"pending");LinearLayout item=card(p,surface);label(item,key,15,fg,true,4);label(item,"Pago: "+money(paid)+" • Pendente: "+money(pending),13,fg,false,3);label(item,"Total: "+money(paid.add(pending)),14,fg,true,0);}}catch(Exception ex){label(p,"Histórico indisponível. Sincronize novamente.",14,muted,false,4);}
+        detail=new AlertDialog.Builder(a,dialogTheme()).setTitle(v.optString("bank_name")+" · "+v.optString("card_name")).setView(s).setPositiveButton("Fechar",null).create();detail.show();
+    }
+    private void openCard(JSONObject existing){
+        if(!available||busy||editing()||cardData==null||!"admin".equals(accountRole))return;
+        ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        EditText bank=entryField(p,"Banco",InputType.TYPE_CLASS_TEXT,80),name=entryField(p,"Nome do cartão",InputType.TYPE_CLASS_TEXT,80);
+        EditText close=entryField(p,"Dia de fechamento",InputType.TYPE_CLASS_NUMBER,2),due=entryField(p,"Dia de vencimento",InputType.TYPE_CLASS_NUMBER,2);
+        EditText limit=entryField(p,"Limite (R$, opcional)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14),alert=entryField(p,"Alerta de utilização (%)",InputType.TYPE_CLASS_NUMBER,3);
+        CheckBox active=new CheckBox(a);active.setText("Cartão ativo");active.setTextColor(fg);active.setChecked(true);add(p,active,8);alert.setText("80");
+        String id=existing==null?UUID.randomUUID().toString():existing.optString("id");
+        if(existing!=null){bank.setText(existing.optString("bank_name"));name.setText(existing.optString("card_name"));close.setText(existing.isNull("closing_day")?"":existing.optString("closing_day"));due.setText(existing.isNull("due_day")?"":existing.optString("due_day"));limit.setText(existing.isNull("credit_limit")?"":existing.optString("credit_limit"));alert.setText(existing.optString("alert_percent","80"));active.setChecked(existing.optBoolean("active"));}
+        TextView error=label(p,"",13,red,true,4);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle(existing==null?"Cadastrar cartão":"Editar cartão").setView(s).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create();entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            JSONObject payload;try{payload=new JSONObject().put("p_id",id).put("p_revision",existing==null?JSONObject.NULL:existing.getLong("revision")).put("p_bank",NativeCardPolicy.name(bank.getText().toString())).put("p_name",NativeCardPolicy.name(name.getText().toString())).put("p_close",NativeCardPolicy.number(close.getText().toString(),31)).put("p_due",NativeCardPolicy.number(due.getText().toString(),31)).put("p_limit",limit.getText().toString()).put("p_alert",NativeCardPolicy.number(alert.getText().toString(),100)).put("p_active",active.isChecked());NativeCardPolicy.limit(limit.getText().toString());}catch(Exception ex){error.setText(ex instanceof IllegalArgumentException?ex.getMessage():"Confira os dados.");return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            cardSaver.save(payload,result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Cartão registrado na fila.",Toast.LENGTH_SHORT).show();}else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
+        });
     }
     private void confirmReverse(JSONObject m){
         if(!available||busy||editing()||reversalQueued(m.optString("id")))return;
@@ -321,6 +386,7 @@ final class NativeUi {
         for(int i=0;i<outbox.length();i++){
             JSONObject item=outbox.optJSONObject(i);if(item==null)continue;JSONObject x=item.optJSONObject("payload");if(x==null)continue;
             String kind=item.optString("kind","create");boolean mutation="mutation".equals(kind);
+            if("card".equals(kind)){LinearLayout c=card(p,surface);label(c,"Cartão • "+x.optString("p_bank")+" · "+x.optString("p_name"),16,fg,true,5);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,5);if(NativeMutationPolicy.terminal(item.optString("result")))control(c,"Descartar operação",()->confirmDiscard(x.optString("p_operation")),false);continue;}
             if("transfer".equals(kind)||"reverse".equals(kind)){LinearLayout c=card(p,surface);label(c,"transfer".equals(kind)?"Transferência • "+x.optString("p_source")+" → "+x.optString("p_destination"):"Estorno de transferência",16,fg,true,5);if("transfer".equals(kind))label(c,money(decimal(x,"p_amount")),16,fg,true,4);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,0);continue;}
             LinearLayout c=card(p,surface);label(c,mutation?("delete".equals(x.optString("p_action"))?"Excluir • ":"Editar • ")+item.optString("label"):x.optString("p_title"),16,fg,true,4);
             if(!mutation)label(c,(x.optString("p_type").equals("income")?"Receita":"Despesa")+" • "+date(x.optString("p_due"))+" • "+x.optString("p_wallet"),13,muted,false,4);

@@ -101,11 +101,18 @@ final class NativeApi {
             validateWallet(wallet,group,start.plusMonths(1).toString());
         }catch(HttpFailure ex){if(ex.status!=404)throw ex;}
         if(wallet==null)state.remove("wallets");else state.put("wallets",wallet);
+        JSONObject cards=null;
+        try{cards=new JSONObject(request("/rest/v1/rpc/android_card_snapshot",token,new JSONObject().put("p_group",group)));validateCards(cards,group);}
+        catch(HttpFailure ex){if(ex.status!=404)throw ex;}
+        if(cards==null)state.remove("cards");else state.put("cards",cards);
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
-        state.put("group",group).put("label",end.optString("member_label","Integrante"))
-            .put("account_email",authUser.optString("email","")).put("role",end.optString("role"))
+        JSONObject profile=authUser.optJSONObject("user_metadata");
+        String email=NativeProfile.clean(authUser.optString("email",""));
+        String name=NativeProfile.display(profile==null?null:profile.optString("full_name",""),end.optString("member_label",""),email);
+        state.put("group",group).put("label",name)
+            .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
     }
@@ -122,6 +129,14 @@ final class NativeApi {
                     if("transfer".equals(kind))args.put("p_id",operation);
                     Object result=new org.json.JSONTokener(request("transfer".equals(kind)?"/rest/v1/rpc/phase15_transfer":"/rest/v1/rpc/phase15_reverse_transfer",token,args)).nextValue();
                     if(!(result instanceof String)||!NativeIdentity.validId((String)result)||("transfer".equals(kind)&&!operation.equals(result)))throw new java.io.IOException("Invalid wallet receipt");
+                    continue;
+                }
+                if("card".equals(kind)){
+                    JSONObject receipt=new JSONObject(request("/rest/v1/rpc/android_save_card",token,p));
+                    if(!p.getString("p_operation").equals(receipt.getString("operation_id")))throw new java.io.IOException("Invalid card receipt");
+                    String result=receipt.getString("result");
+                    if(NativeMutationPolicy.terminal(result)){item.put("result",result).put("error","conflict".equals(result)?"Cartão alterado. Revise a configuração atual.":"Operação não autorizada.");remaining.put(item);}
+                    else if(!"applied".equals(result)||!p.getString("p_id").equals(receipt.optString("card_id")))throw new java.io.IOException("Invalid card result");
                     continue;
                 }
                 boolean mutation="mutation".equals(kind);
@@ -162,6 +177,7 @@ final class NativeApi {
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
         JSONObject wallet=state.optJSONObject("wallets");if(wallet!=null)validateWallet(wallet,group,LocalDate.parse(state.getString("month")).plusMonths(1).toString());
+        JSONObject cards=state.optJSONObject("cards");if(cards!=null)validateCards(cards,group);
         if(rows!=null)for(int i=0;i<rows.length();i++)if(!NativeIdentity.sameId(group,rows.getJSONObject(i).optString("financial_group_id")))throw new MembershipFailure();
         for(int i=0;i<q.length();i++)NativeQueue.payload(q.getJSONObject(i),state);
     }
@@ -173,6 +189,16 @@ final class NativeApi {
         JSONArray moves=wallet.getJSONArray("movements");
         if(moves.length()>300||wallet.getLong("movement_count")<moves.length())throw new java.io.IOException("Invalid wallet snapshot");
         for(int i=0;i<moves.length();i++){JSONObject row=moves.getJSONObject(i);if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||!NativeIdentity.validId(row.optString("id")))throw new MembershipFailure();}
+    }
+    static void validateCards(JSONObject snapshot,String group) throws Exception {
+        if(!NativeIdentity.sameId(group,snapshot.optString("group")))throw new MembershipFailure();
+        JSONArray cards=snapshot.getJSONArray("cards");JSONObject overview=snapshot.getJSONObject("overview");
+        java.util.HashSet<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<cards.length();i++){JSONObject c=cards.getJSONObject(i);if(!NativeIdentity.sameId(group,c.optString("financial_group_id"))||!NativeIdentity.validId(c.optString("id"))||!ids.add(c.optString("id")))throw new MembershipFailure();if(c.optLong("revision",-1)<0)throw new java.io.IOException("Invalid card revision");}
+        JSONArray metrics=overview.getJSONArray("cards");java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<metrics.length();i++){JSONObject c=metrics.getJSONObject(i);if(!ids.contains(c.optString("id"))||!seen.add(c.optString("id")))throw new MembershipFailure();for(String k:new String[]{"used","overdue","current_due","future","after_horizon","undated"})new java.math.BigDecimal(c.getString(k));}
+        if(!seen.equals(ids))throw new java.io.IOException("Incomplete card metrics");
+        new java.math.BigDecimal(overview.getString("unassigned_pending"));
     }
     static boolean offlineAllowed(JSONObject state,long now){
         if(state==null||state.optBoolean("blocked")||!NativeIdentity.validId(state.optString("user"))||!NativeIdentity.validId(state.optString("group"))||!state.has("group")||!state.has("month")||state.optJSONArray("rows")==null)return false;

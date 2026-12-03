@@ -47,6 +47,8 @@ jobs:
           java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeMutationPolicyTest
           javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeWalletPolicy.java android/tests/NativeWalletPolicyTest.java
           java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeWalletPolicyTest
+          javac -cp /tmp/native-finance-tests -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeProfile.java android/app/src/main/java/br/com/financeiropro/app/NativeCardPolicy.java android/tests/NativeCardProfileTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeCardProfileTest
       - name: Preparar assinatura permanente
         id: signing
         env:
@@ -84,15 +86,15 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.4.1-beta.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.4.1-beta.apk > dist/assinatura.txt
-          (cd dist && sha256sum Financeiro-PRO-1.4.1-beta.apk > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.4.1-beta.apk > dist/apk-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.4.2-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.4.2-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-1.4.2-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.4.2-beta.apk > dist/apk-info.txt
           grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
-          grep -F "versionName='1.4.1-beta'" dist/apk-info.txt
-          grep -F "versionCode='12'" dist/apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.4.1-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F "versionName='1.4.2-beta'" dist/apk-info.txt
+          grep -F "versionCode='13'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.4.2-beta.apk AndroidManifest.xml > dist/manifest-info.txt
           grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
           if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
           grep -F 'android.permission.INTERNET' dist/manifest-info.txt
@@ -105,14 +107,14 @@ jobs:
           set -eu
           mkdir -p previous-release
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
-            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-11/Financeiro-PRO-android-11.apk -o previous-release/previous.apk
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-12/Financeiro-PRO-android-12.apk -o previous-release/previous.apk
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
-            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-11/update.json -o previous-release/update.json
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-12/update.json -o previous-release/update.json
           python3 - <<'PY'
           import hashlib,json,pathlib
           p=pathlib.Path('previous-release/previous.apk')
           m=json.loads(pathlib.Path('previous-release/update.json').read_text())
-          assert m['versionCode']==11 and m['versionName']=='1.4.0-beta'
+          assert m['versionCode']==12 and m['versionName']=='1.4.1-beta'
           assert m['packageName']=='br.com.financeiropro.app.nativebeta'
           assert m['size']==p.stat().st_size
           assert m['sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
@@ -122,7 +124,7 @@ jobs:
           grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' dist/assinatura.txt | sort > previous-release/new.sha
           test -s previous-release/old.sha
           cmp previous-release/old.sha previous-release/new.sha
-          echo '### Certificado idêntico ao APK oficial 1.4.0' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Certificado idêntico ao APK oficial 1.4.1' >> "$GITHUB_STEP_SUMMARY"
       - name: Habilitar aceleracao KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -157,7 +159,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Financeiro-PRO-Android-Nativo-Beta
-          path: dist/Financeiro-PRO-1.4.1-beta.apk
+          path: dist/Financeiro-PRO-1.4.2-beta.apk
           if-no-files-found: error
           retention-days: 30
       - name: Relatorios tecnicos separados
@@ -173,11 +175,11 @@ jobs:
         if: steps.signing.outputs.signed == 'true'
         run: |
           mkdir -p update-dist
-          cp dist/Financeiro-PRO-1.4.1-beta.apk update-dist/Financeiro-PRO-android-12.apk
+          cp dist/Financeiro-PRO-1.4.2-beta.apk update-dist/Financeiro-PRO-android-13.apk
           python3 - <<'PY'
           import hashlib,json,pathlib
-          p=pathlib.Path('update-dist/Financeiro-PRO-android-12.apk')
-          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':12,'versionName':'1.4.1-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-13.apk')
+          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':13,'versionName':'1.4.2-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
           pathlib.Path('update-dist/update.json').write_text(json.dumps(manifest),encoding='utf-8')
           PY
       - uses: actions/upload-artifact@v4
@@ -203,8 +205,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if gh release view android-beta-12 --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          if gh release view android-beta-13 --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release já existente; não será sobrescrita. Incremente versionCode para nova publicação."
             exit 0
           fi
-          gh release create android-beta-12 update-dist/Financeiro-PRO-android-12.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 1.4.1 Beta" --notes "Carteiras, saldos acumulados, transferências e estornos offline. Execute 034_android_carteiras.sql após 033. Sem alterações na versão web."
+          gh release create android-beta-13 update-dist/Financeiro-PRO-android-13.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 1.4.2 Beta" --notes "Cartões e limites, histórico de faturas, cadastro e edição offline, correção de nome da conta. Execute 035_android_cartoes.sql após 034. Frontend web preservado."

@@ -41,6 +41,21 @@ final class NativeQueue {
         }else throw new IllegalArgumentException("Operação inválida.");
         q.put(new JSONObject().put("owner",state.getString("user")).put("kind",kind).put("payload",p));state.put("outbox",q);
     }
+    static void card(JSONObject state,JSONObject input) throws Exception {
+        JSONArray q=items(state);if(q.length()>=MAX)throw new IllegalArgumentException("Fila cheia.");
+        if(!"admin".equals(state.optString("role")))throw new IllegalArgumentException("Somente administrador gerencia cartões.");
+        JSONObject snapshot=state.optJSONObject("cards");if(snapshot==null)throw new IllegalArgumentException("Sincronize os cartões primeiro.");
+        String id=input.getString("p_id");if(!NativeIdentity.validId(id))throw new IllegalArgumentException("Cartão inválido.");
+        JSONObject current=null;JSONArray cards=snapshot.getJSONArray("cards");for(int i=0;i<cards.length();i++){JSONObject c=cards.getJSONObject(i);if(id.equals(c.optString("id")))current=c;}
+        if(current==null?!input.isNull("p_revision"):input.isNull("p_revision")||current.getLong("revision")!=input.getLong("p_revision"))throw new IllegalArgumentException("Cartão alterado. Sincronize e revise.");
+        for(int i=0;i<q.length();i++){JSONObject item=q.getJSONObject(i);if("card".equals(item.optString("kind"))&&id.equals(item.getJSONObject("payload").optString("p_id")))throw new IllegalArgumentException("Já existe uma operação deste cartão na fila.");}
+        JSONObject p=new JSONObject().put("p_group",state.getString("group")).put("p_operation",UUID.randomUUID().toString()).put("p_id",id).put("p_revision",input.isNull("p_revision")?JSONObject.NULL:input.getLong("p_revision"))
+            .put("p_bank",NativeCardPolicy.name(input.getString("p_bank"))).put("p_name",NativeCardPolicy.name(input.getString("p_name")))
+            .put("p_close",NativeCardPolicy.number(input.getString("p_close"),31)).put("p_due",NativeCardPolicy.number(input.getString("p_due"),31)).put("p_active",input.getBoolean("p_active"))
+            .put("p_alert",NativeCardPolicy.number(input.getString("p_alert"),100));
+        java.math.BigDecimal limit=NativeCardPolicy.limit(input.optString("p_limit",""));p.put("p_limit",limit==null?JSONObject.NULL:limit.toPlainString());
+        q.put(new JSONObject().put("owner",state.getString("user")).put("kind","card").put("payload",p));state.put("outbox",q);
+    }
     static void discardResolved(JSONObject state,String operation) throws Exception {
         JSONArray q=items(state),next=new JSONArray();boolean found=false;
         for(int i=0;i<q.length();i++){JSONObject item=q.getJSONObject(i);JSONObject p=payload(item,state);
@@ -52,10 +67,11 @@ final class NativeQueue {
         if(!NativeIdentity.owned(state.optString("user"),state.optString("group"),item.optString("owner"),p.optString("p_group")))throw new NativeApi.MembershipFailure();
         if(!NativeIdentity.validId(p.optString("p_operation")))throw new NativeApi.MembershipFailure();
         String kind=item.optString("kind","create");
-        if(!"create".equals(kind)&&!"mutation".equals(kind)&&!"transfer".equals(kind)&&!"reverse".equals(kind))throw new NativeApi.MembershipFailure();
+        if(!"create".equals(kind)&&!"mutation".equals(kind)&&!"transfer".equals(kind)&&!"reverse".equals(kind)&&!"card".equals(kind))throw new NativeApi.MembershipFailure();
         if("mutation".equals(kind)&&(!("edit".equals(p.optString("p_action"))||"delete".equals(p.optString("p_action")))||p.optString("p_id").isEmpty()||p.optLong("p_revision",-1)<0))throw new NativeApi.MembershipFailure();
         if("reverse".equals(kind)&&!NativeIdentity.validId(p.optString("p_id")))throw new NativeApi.MembershipFailure();
         if("transfer".equals(kind)&&!NativeWalletPolicy.direction(p.optString("p_source"),p.optString("p_destination")))throw new NativeApi.MembershipFailure();
+        if("card".equals(kind)&&!NativeIdentity.validId(p.optString("p_id")))throw new NativeApi.MembershipFailure();
         return p;
     }
 }
