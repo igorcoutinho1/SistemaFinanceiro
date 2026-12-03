@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
     private EditText email,password;
     private int fg,bg,muted;
     private NativeUi dashboard;
+    private NativeUpdater updater;
     private final Runnable tick=new Runnable(){public void run(){
         if(!foreground)return;
         boolean now=network();
@@ -52,11 +53,12 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store=new NativeStore(this);
+        updater=new NativeUpdater(this,this::network,()->foreground&&!busy);
         if(store.exists())showLocked();else showLogin("");
     }
-    @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);}
+    @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();}
     @Override protected void onPause(){foreground=false;handler.removeCallbacks(tick);super.onPause();}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);worker.shutdown();if(updater!=null)updater.close();super.onDestroy();}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private boolean network(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
@@ -88,11 +90,12 @@ public final class MainActivity extends Activity {
         EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setTextColor(fg);e.setHintTextColor(muted);e.setSaveEnabled(false);layout.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;
     }
     private void showLogin(String message){
-        unlocked=false;screen("Sua vida financeira, em um só lugar • Beta 1.1.1");status.setText(message);
+        unlocked=false;screen("Sua vida financeira, em um só lugar • "+BuildConfig.VERSION_NAME);status.setText(message);
         email=field("E-mail",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         password=field("Senha",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
         action=button("Entrar",()->login());
+        button("Verificar atualizações",()->updater.check(true));
         label(layout,"Primeiro acesso exige internet e bloqueio de tela configurado. Use sua conta existente.",14,muted);
     }
     private void showLocked(){
@@ -104,6 +107,7 @@ public final class MainActivity extends Activity {
             if(intent!=null)startActivityForResult(intent,7);
         });
         button("Apagar dados locais e trocar de conta",()->confirmLogout());
+        button("Verificar atualizações",()->updater.check(true));
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -149,10 +153,11 @@ public final class MainActivity extends Activity {
     }
     private void showDashboard(String message){
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true));
             action=null;logout=null;email=null;password=null;status=null;
         }
         dashboard.update(state,message,busy);
+        updater.check(false);
     }
     @Override public void onBackPressed(){
         if(dashboard!=null&&dashboard.goHome())return;

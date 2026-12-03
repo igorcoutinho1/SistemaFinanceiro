@@ -28,7 +28,7 @@ final class NativeUi {
     private static final String[] TABS={"Início","Lançamentos","Análises","Mais"};
     private static final String[] FILTERS={"Todos","Receitas","Despesas","Liquidados","Pendentes"};
     private final Activity a;
-    private final Runnable sync,logout;
+    private final Runnable sync,logout,checkUpdates;
     private final NumberFormat currency=NumberFormat.getCurrencyInstance(BR);
     private LinearLayout root,nav,body;
     private TextView status,subtitle,refresh,count,empty;
@@ -44,7 +44,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout){this.a=activity;this.sync=sync;this.logout=logout;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -209,6 +209,7 @@ final class NativeUi {
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
         LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Criação, edição e exclusão offline serão disponibilizadas nas próximas etapas.",14,muted,false,0);
+        LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
     }
     private final class TabIcon extends View{

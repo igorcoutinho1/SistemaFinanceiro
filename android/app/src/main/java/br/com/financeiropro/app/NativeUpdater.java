@@ -1,0 +1,164 @@
+package br.com.financeiropro.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import org.json.*;
+import java.io.*;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
+import javax.net.ssl.HttpsURLConnection;
+
+/** Public release channel only. No financial data, access tokens or installation secrets. */
+final class NativeUpdater {
+    private static final String REPO="igorcoutinho1/SistemaFinanceiro";
+    private static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=100";
+    private static final String DOWNLOAD="https://github.com/"+REPO+"/releases/download/";
+    private static final long MAX_APK=100L*1024*1024, DAY=24L*60*60*1000;
+    private final Activity a;
+    private final BooleanSupplier network,canShow;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private boolean working,closed,awaitingPermission;
+    private AlertDialog dialog;
+    private File ready;
+    private Release readyRelease;
+    private static final class Release {
+        final int code;final String name,hash;final long size;
+        Release(int code,String name,String hash,long size){this.code=code;this.name=name;this.hash=hash;this.size=size;}
+        String url(){return DOWNLOAD+"android-beta-"+code+"/Financeiro-PRO-android-"+code+".apk";}
+    }
+    NativeUpdater(Activity a,BooleanSupplier network,BooleanSupplier canShow){this.a=a;this.network=network;this.canShow=canShow;}
+    void close(){closed=true;worker.shutdownNow();if(dialog!=null)dialog.dismiss();}
+    private boolean alive(){return !closed&&!a.isFinishing()&&!a.isDestroyed();}
+    private void post(Runnable r){a.runOnUiThread(()->{if(alive())r.run();});}
+    private boolean showing(){return dialog!=null&&dialog.isShowing();}
+    private void message(String title,String text){if(!alive()||!canShow.getAsBoolean())return;dialog=new AlertDialog.Builder(a).setTitle(title).setMessage(text).setPositiveButton("OK",null).show();}
+    void check(boolean manual){
+        if(!alive()||working||showing()||!canShow.getAsBoolean())return;
+        if(!network.getAsBoolean()){if(manual)message("Sem internet","Conecte-se para verificar atualizações.");return;}
+        android.content.SharedPreferences prefs=a.getSharedPreferences("native_updates",0);
+        long now=System.currentTimeMillis(),last=prefs.getLong("last_check",0);
+        if(!manual&&now>=last&&now-last<DAY)return;
+        // Rate-limit automatic attempts even when GitHub is temporarily unavailable.
+        prefs.edit().putLong("last_check",now).apply();
+        working=true;
+        if(manual)dialog=new AlertDialog.Builder(a).setTitle("Verificando atualizações").setMessage("Consultando o canal oficial do Financeiro PRO…").setCancelable(false).show();
+        worker.execute(()->{
+            try{
+                Release r=latest();
+                post(()->{working=false;if(showing())dialog.dismiss();if(!canShow.getAsBoolean())return;
+                    if(r==null){if(manual)message("Aplicativo atualizado","Nenhuma versão mais recente está disponível no canal beta.");return;}
+                    dialog=new AlertDialog.Builder(a).setTitle("Atualização disponível").setMessage("Versão "+r.name+"\nTamanho: "+String.format(Locale.US,"%.1f MB",r.size/1048576.0)+"\n\nO APK será verificado antes da instalação. Seus dados locais são preservados quando a assinatura é compatível.")
+                        .setNegativeButton("Depois",null).setPositiveButton("Baixar", (d,w)->download(r)).show();
+                });
+            }catch(Exception e){post(()->{working=false;if(showing())dialog.dismiss();if(manual)message("Atualização indisponível","Não foi possível consultar ou validar o canal de atualização. Tente novamente mais tarde.");});}
+        });
+    }
+    private Release latest() throws Exception {
+        JSONArray releases=new JSONArray(read(API,8*1024*1024));int best=BuildConfig.VERSION_CODE;JSONObject selected=null;
+        for(int i=0;i<releases.length();i++){
+            JSONObject r=releases.getJSONObject(i);String tag=r.optString("tag_name");
+            if(r.optBoolean("draft")||!r.optBoolean("prerelease")||!tag.matches("android-beta-[1-9][0-9]{0,8}"))continue;
+            int code=Integer.parseInt(tag.substring("android-beta-".length()));if(code>best){best=code;selected=r;}
+        }
+        if(selected==null)return null;
+        String prefix=DOWNLOAD+"android-beta-"+best+"/";
+        JSONArray assets=selected.getJSONArray("assets");JSONObject apk=null,meta=null;
+        for(int i=0;i<assets.length();i++){JSONObject item=assets.getJSONObject(i);String n=item.optString("name");if(n.equals("Financeiro-PRO-android-"+best+".apk"))apk=item;else if(n.equals("update.json"))meta=item;}
+        if(apk==null||meta==null||!apk.optString("browser_download_url").equals(prefix+"Financeiro-PRO-android-"+best+".apk")||!meta.optString("browser_download_url").equals(prefix+"update.json"))throw new IOException("Invalid assets");
+        JSONObject info=new JSONObject(read(prefix+"update.json",16384));
+        String name=info.getString("versionName"),hash=info.getString("sha256");long size=info.getLong("size");
+        if(info.getInt("versionCode")!=best||!a.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||size!=apk.getLong("size"))throw new IOException("Invalid manifest");
+        return new Release(best,name,hash,size);
+    }
+    private static boolean allowed(URL u){
+        String host=u.getHost().toLowerCase(Locale.ROOT);
+        return "https".equals(u.getProtocol())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&
+            (host.equals("api.github.com")||host.equals("github.com")||host.equals("release-assets.githubusercontent.com")||host.equals("objects.githubusercontent.com")||host.equals("github-releases.githubusercontent.com"));
+    }
+    private HttpsURLConnection open(String value) throws Exception {
+        URL url=new URL(value);
+        for(int i=0;i<6;i++){
+            if(!allowed(url))throw new IOException("Untrusted host");
+            HttpsURLConnection c=(HttpsURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","Financeiro-PRO-Android");
+            if("api.github.com".equals(url.getHost())){c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");}
+            int status=c.getResponseCode();if(status>=200&&status<300)return c;
+            String next=c.getHeaderField("Location");c.disconnect();if((status==301||status==302||status==303||status==307||status==308)&&next!=null){url=new URL(url,next);continue;}throw new IOException("HTTP "+status);
+        }
+        throw new IOException("Redirect limit");
+    }
+    private String read(String url,int limit) throws Exception {
+        HttpsURLConnection c=open(url);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>limit)throw new IOException("Response limit");out.write(b,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }finally{c.disconnect();}
+    }
+    private void download(Release r){
+        if(working||!alive())return;
+        working=true;dialog=new AlertDialog.Builder(a).setTitle("Baixando atualização").setMessage("Aguarde a verificação do APK…").setCancelable(false).show();
+        worker.execute(()->{
+            File dir=new File(a.getCacheDir(),"updates"),file=new File(dir,"update.apk"),part=new File(dir,"update.part");
+            try{
+                if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cache unavailable");
+                if(file.exists()&&!file.delete())throw new IOException("Cache unavailable");
+                HttpsURLConnection c=open(r.url());
+                try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(part)){
+                    byte[] b=new byte[65536];long total=0;int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");total+=n;if(total>r.size||total>MAX_APK)throw new IOException("Size limit");out.write(b,0,n);}if(total!=r.size)throw new IOException("Incomplete APK");out.getFD().sync();
+                }finally{c.disconnect();}
+                if(!part.renameTo(file))throw new IOException("Cache unavailable");
+                verify(file,r);
+                post(()->{working=false;if(showing())dialog.dismiss();ready=file;readyRelease=r;if(canShow.getAsBoolean())confirmInstall();});
+            }catch(Exception e){part.delete();file.delete();post(()->{working=false;if(showing())dialog.dismiss();message("Atualização não instalada",e instanceof SignatureMismatch?"A assinatura não corresponde à versão instalada. Use somente o APK oficial com assinatura permanente.":"O download ou a verificação do APK falhou. Nenhuma atualização foi instalada.");});}
+        });
+    }
+    private static final class SignatureMismatch extends Exception {}
+    private static Set<String> certs(PackageInfo info) throws Exception {
+        Signature[] signatures=Build.VERSION.SDK_INT>=28?(info.signingInfo==null?null:info.signingInfo.getApkContentsSigners()):info.signatures;
+        if(signatures==null||signatures.length==0)throw new SignatureMismatch();
+        Set<String> result=new HashSet<>();for(Signature s:signatures)result.add(hex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray())));return result;
+    }
+    private static String hex(byte[] bytes){StringBuilder b=new StringBuilder();for(byte v:bytes)b.append(String.format(Locale.ROOT,"%02x",v&255));return b.toString();}
+    @SuppressWarnings("deprecation")
+    private void verify(File file,Release r) throws Exception {
+        if(!file.isFile()||file.length()!=r.size)throw new IOException("Invalid size");
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(file)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)digest.update(b,0,n);}
+        if(!hex(digest.digest()).equals(r.hash))throw new IOException("Invalid digest");
+        PackageManager pm=a.getPackageManager();int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
+        PackageInfo archive=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags),installed=pm.getPackageInfo(a.getPackageName(),flags);
+        if(archive==null||!a.getPackageName().equals(archive.packageName)||!r.name.equals(archive.versionName))throw new IOException("Invalid package");
+        long code=Build.VERSION.SDK_INT>=28?archive.getLongVersionCode():archive.versionCode;
+        if(code!=r.code||code<=BuildConfig.VERSION_CODE)throw new IOException("Invalid version");
+        if(!certs(archive).equals(certs(installed)))throw new SignatureMismatch();
+    }
+    private void confirmInstall(){
+        if(ready==null||readyRelease==null||!canShow.getAsBoolean())return;
+        boolean allowed=a.getPackageManager().canRequestPackageInstalls();
+        dialog=new AlertDialog.Builder(a).setTitle("APK verificado").setMessage(allowed?"A assinatura, o pacote, a versão e o SHA-256 foram conferidos. Deseja abrir o instalador do Android?":"O Android exige autorização para instalar APKs por este aplicativo. Autorize somente o Financeiro PRO e confirme a instalação.")
+            .setNegativeButton("Depois",null).setPositiveButton(allowed?"Instalar":"Autorizar",(d,w)->{
+                if(!allowed){try{awaitingPermission=true;a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));}catch(Exception e){awaitingPermission=false;message("Permissão indisponível","Não foi possível abrir as configurações do Android.");}}
+                else install();
+            }).show();
+    }
+    void onResume(){
+        if(awaitingPermission){awaitingPermission=false;if(a.getPackageManager().canRequestPackageInstalls()&&canShow.getAsBoolean())confirmInstall();}
+    }
+    private void install(){
+        if(working||ready==null||readyRelease==null)return;
+        File file=ready;Release r=readyRelease;working=true;
+        worker.execute(()->{try{verify(file,r);post(()->{working=false;if(!canShow.getAsBoolean())return;try{
+            Uri uri=FileProvider.getUriForFile(a,a.getPackageName()+".updates",file);
+            Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            a.startActivity(intent);
+        }catch(Exception e){message("Instalador indisponível","Não foi possível abrir o instalador do Android.");}});}catch(Exception e){post(()->{working=false;message("APK inválido","Baixe a atualização novamente.");});}});
+    }
+}

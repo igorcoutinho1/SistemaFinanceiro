@@ -12,7 +12,7 @@ for name in subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\
     if not name:
         continue
     p = pathlib.Path(name)
-    if (p.name.startswith(".env") and p.name != ".env.example") or p.suffix in (".pem", ".key", ".p12", ".pfx", ".env") or ".vercel" in p.parts:
+    if (p.name.startswith(".env") and p.name != ".env.example") or p.suffix in (".pem", ".key", ".p12", ".pfx", ".env", ".jks", ".keystore") or ".vercel" in p.parts:
         bad.append((name, "sensitive filename"))
         continue
     if p.is_file() and p.stat().st_size < 2_000_000 and any(re.search(pattern, p.read_bytes()) for pattern in patterns):

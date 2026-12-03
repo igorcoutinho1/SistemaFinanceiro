@@ -7,6 +7,8 @@ permissions:
   contents: read
 jobs:
   build:
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -37,24 +39,58 @@ jobs:
           mkdir -p /tmp/native-finance-tests
           javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeFinance.java android/tests/NativeFinanceTest.java
           java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeFinanceTest
+      - name: Preparar assinatura permanente
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64$KEYSTORE_PASS$KEY_ALIAS$KEY_PASS" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "APK de teste: configure os quatro secrets para publicar no canal de atualização." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test -n "$KEYSTORE_B64" && test -n "$KEYSTORE_PASS" && test -n "$KEY_ALIAS" && test -n "$KEY_PASS"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/financeiro-beta.p12"
+          keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/financeiro-beta.p12" -storepass:env KEYSTORE_PASS -alias "$KEY_ALIAS" > /dev/null
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Compilar e validar
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+        env:
+          FINANCEIRO_SIGNING_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FINANCEIRO_SIGNING_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FINANCEIRO_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -f "$RUNNER_TEMP/financeiro-beta.p12" ]; then
+            export FINANCEIRO_SIGNING_FILE="$RUNNER_TEMP/financeiro-beta.p12"
+          fi
+          gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Limpar arquivo de assinatura
+        if: always()
+        run: rm -f "$RUNNER_TEMP/financeiro-beta.p12"
       - name: Verificar APK e assinatura de teste
         run: |
           set -eu
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.1.1-beta.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.1.1-beta.apk > dist/assinatura.txt
-          (cd dist && sha256sum Financeiro-PRO-1.1.1-beta.apk > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.1.1-beta.apk > dist/apk-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.1.2-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.1.2-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-1.1.2-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.1.2-beta.apk > dist/apk-info.txt
           grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
-          grep -F "versionName='1.1.1-beta'" dist/apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.1.1-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F "versionName='1.1.2-beta'" dist/apk-info.txt
+          grep -F "versionCode='6'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.1.2-beta.apk AndroidManifest.xml > dist/manifest-info.txt
           grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
           if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
           grep -F 'android.permission.INTERNET' dist/manifest-info.txt
+          grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' dist/manifest-info.txt
+          grep -F 'br.com.financeiropro.app.nativebeta.updates' dist/manifest-info.txt
           echo '### APK Beta compilado e assinatura verificada' >> "$GITHUB_STEP_SUMMARY"
           cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Habilitar aceleracao KVM
@@ -91,7 +127,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Financeiro-PRO-Android-Nativo-Beta
-          path: dist/Financeiro-PRO-1.1.1-beta.apk
+          path: dist/Financeiro-PRO-1.1.2-beta.apk
           if-no-files-found: error
           retention-days: 30
       - name: Relatorios tecnicos separados
@@ -103,3 +139,42 @@ jobs:
             dist/*.txt
           if-no-files-found: ignore
           retention-days: 30
+      - name: Preparar pacote de atualização assinado
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          mkdir -p update-dist
+          cp dist/Financeiro-PRO-1.1.2-beta.apk update-dist/Financeiro-PRO-android-6.apk
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-6.apk')
+          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':6,'versionName':'1.1.2-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
+          pathlib.Path('update-dist/update.json').write_text(json.dumps(manifest),encoding='utf-8')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          name: Android-Signed-Update
+          path: update-dist/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/feature/android-native-offline'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-Signed-Update
+          path: update-dist
+      - name: Publicar release beta sem alterar a release web
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if gh release view android-beta-6 --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release já existente; não será sobrescrita. Incremente versionCode para nova publicação."
+            exit 0
+          fi
+          gh release create android-beta-6 update-dist/Financeiro-PRO-android-6.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 1.1.2 Beta" --notes "Canal Android beta: atualização interna e assinatura permanente. A versão web não foi alterada."
