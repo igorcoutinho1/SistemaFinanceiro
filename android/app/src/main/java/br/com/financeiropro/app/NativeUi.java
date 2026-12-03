@@ -38,6 +38,8 @@ final class NativeUi {
     private final WalletSaver walletSaver;private JSONObject walletData,cardData;
     interface CardSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final CardSaver cardSaver;
+    interface InvoiceSaver {void save(String kind,JSONObject payload,android.net.Uri receipt,java.util.function.Consumer<String> result);}
+    private final InvoiceSaver invoiceSaver;private JSONObject invoiceData;private android.net.Uri selectedReceipt;private TextView receiptLabel;
     private JSONObject identity;
     private final Map<NativeFinance.Entry,JSONObject> metadata=new IdentityHashMap<>();
     private JSONArray outbox=new JSONArray();
@@ -59,7 +61,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -119,14 +121,14 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
-        identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString());
+        identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString());
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -212,7 +214,7 @@ final class NativeUi {
     }
     private void transactions(){
         LinearLayout controls=column();controls.setPadding(dp(16),dp(12),dp(16),dp(4));add(body,controls,0);
-        label(controls,"Lançamentos",23,fg,true,6);control(controls,"+ Novo lançamento",this::openEntry,true);
+        label(controls,"Lançamentos",23,fg,true,6);control(controls,"+ Novo lançamento",this::chooseEntry,true);
         EditText search=new EditText(a);search.setSingleLine(true);search.setInputType(InputType.TYPE_CLASS_TEXT);search.setHint("Buscar título, categoria ou carteira");search.setTextSize(15);search.setTextColor(fg);search.setHintTextColor(muted);search.setText(query);search.setBackground(shape(surface,12,true));pad(search,12);search.setSaveEnabled(false);add(controls,search,8);
         Spinner spinner=new Spinner(a);spinner.setContentDescription("Filtrar lançamentos");spinner.setBackground(shape(surface,12,true));spinner.setMinimumHeight(dp(48));ArrayAdapter<String> filters=new ArrayAdapter<String>(a,android.R.layout.simple_spinner_item,FILTERS){
             @Override public View getView(int pos,View v,android.view.ViewGroup p){TextView t=(TextView)super.getView(pos,v,p);t.setTextColor(fg);t.setPadding(dp(12),dp(8),dp(12),dp(8));return t;}
@@ -261,6 +263,7 @@ final class NativeUi {
         JSONObject b=walletData.optJSONObject("balances");if(b!=null)label(balances,"Conta Principal + Reserva (fora das caixinhas): "+money(decimal(b,"Conta Principal").add(decimal(b,"Reserva"))),13,muted,false,8);
         control(balances,"Transferir entre carteiras",this::openTransfer,true);
         renderCards(p);
+        renderInvoices(p);
         label(p,"Movimentações internas",18,fg,true,8);JSONArray moves=walletData.optJSONArray("movements");
         if(moves==null||moves.length()==0)label(p,"Nenhuma movimentação neste mês.",14,muted,false,8);
         if(moves!=null)for(int i=0;i<moves.length();i++){
@@ -272,7 +275,7 @@ final class NativeUi {
             else if(NativeWalletPolicy.reverse(accountRole,kind,false))control(item,"Estornar transferência",()->confirmReverse(m),false);
         }
         if(moves!=null&&walletData.optLong("movement_count")>moves.length())label(p,"Exibindo os 300 movimentos mais recentes.",12,muted,false,8);
-        label(p,"Os valores refletem lançamentos liquidados e movimentos confirmados, não o saldo bancário em tempo real. Limites estimados a partir dos registros. Compras e pagamentos de faturas serão acrescentados na próxima etapa.",12,muted,false,0);
+        label(p,"Os valores refletem lançamentos liquidados e movimentos confirmados, não o saldo bancário em tempo real. Limites estimados a partir dos registros. Pagamentos registrados pelo aplicativo não realizam transferência bancária.",12,muted,false,0);
     }
     private boolean cardQueued(String id){
         for(int i=0;i<outbox.length();i++){JSONObject item=outbox.optJSONObject(i);if(item==null||!"card".equals(item.optString("kind")))continue;JSONObject x=item.optJSONObject("payload");if(x!=null&&id.equals(x.optString("p_id")))return true;}return false;
@@ -336,6 +339,81 @@ final class NativeUi {
             cardSaver.save(payload,result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Cartão registrado na fila.",Toast.LENGTH_SHORT).show();}else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
         });
     }
+    private void chooseEntry(){
+        if(!available||busy||editing())return;
+        new AlertDialog.Builder(a,dialogTheme()).setTitle("Novo lançamento").setItems(new String[]{"Receita ou despesa avulsa","Compra no cartão (à vista ou parcelada)"},(d,w)->{if(w==0)openEntry();else openPurchase();}).show();
+    }
+    private boolean invoicesReady(){return invoiceData!=null&&!invoiceData.optBoolean("overflow")&&cardData!=null;}
+    private String cardLabel(String id){
+        JSONArray cards=cardData==null?null:cardData.optJSONArray("cards");
+        if(cards!=null)for(int i=0;i<cards.length();i++){JSONObject c=cards.optJSONObject(i);if(c!=null&&id.equals(c.optString("id")))return c.optString("bank_name")+" · "+c.optString("card_name");}
+        return "Cartão";
+    }
+    private void renderInvoices(LinearLayout p){
+        label(p,"Faturas e pagamentos",18,fg,true,8);
+        if(!invoicesReady()){label(p,invoiceData!=null&&invoiceData.optBoolean("overflow")?"Quantidade de registros excede o limite local. Consulte a web.":"Sincronize após instalar a Fase 36.",14,muted,false,8);return;}
+        label(p,"Pendências de todos os meses e liquidações dos últimos cinco meses até os seis seguintes.",12,muted,false,8);
+        JSONArray rows=invoiceData.optJSONArray("rows");Map<String,List<JSONObject>> bills=new TreeMap<>();
+        for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);String k=r.optString("due_date")+"|"+r.optString("card_id");bills.computeIfAbsent(k,x->new ArrayList<>()).add(r);}
+        if(bills.isEmpty())label(p,"Nenhuma fatura encontrada.",14,muted,false,8);
+        for(Map.Entry<String,List<JSONObject>> bill:bills.entrySet()){
+            List<JSONObject> entries=bill.getValue();JSONObject first=entries.get(0);String id=first.optString("card_id"),due=first.optString("due_date");
+            BigDecimal total=BigDecimal.ZERO,pending=BigDecimal.ZERO;JSONArray ids=new JSONArray();
+            for(JSONObject r:entries){BigDecimal v=decimal(r,"amount");total=total.add(v);if("pending".equals(r.optString("status"))){pending=pending.add(v);ids.put(r.optString("id"));}}
+            LinearLayout item=card(p,surface);label(item,cardLabel(id),16,fg,true,4);label(item,"Vencimento: "+date(due),13,muted,false,4);label(item,"Total exibido: "+money(total),15,fg,true,4);label(item,ids.length()==0?"Liquidada":"Pendente: "+money(pending),14,ids.length()==0?green:red,true,6);
+            control(item,"Ver lançamentos da fatura",()->showInvoiceItems(id,due,entries),false);
+            final BigDecimal payAmount=pending;
+            if(ids.length()>0)control(item,"Registrar pagamento",()->openPayment(id,due,ids,payAmount),true);
+        }
+    }
+    private void showInvoiceItems(String id,String due,List<JSONObject> entries){
+        if(!available)return;ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        for(JSONObject r:entries){LinearLayout item=card(p,surface);label(item,r.optString("title")+" • "+money(decimal(r,"amount")),15,fg,true,4);label(item,("paid".equals(r.optString("status"))?"Pago":"Pendente")+(r.isNull("installment_info")?"":" • "+r.optString("installment_info")),13,muted,false,0);}
+        detail=new AlertDialog.Builder(a,dialogTheme()).setTitle(cardLabel(id)+" • "+date(due)).setView(s).setPositiveButton("Fechar",null).create();detail.show();
+    }
+    private void openPurchase(){
+        if(!available||busy||editing())return;if(!invoicesReady()){Toast.makeText(a,"Sincronize cartões e faturas primeiro.",Toast.LENGTH_LONG).show();return;}
+        List<JSONObject> cards=new ArrayList<>();List<String> names=new ArrayList<>();JSONArray list=cardData.optJSONArray("cards");
+        for(int i=0;i<list.length();i++){JSONObject c=list.optJSONObject(i);if(c.optBoolean("active")&&!c.isNull("closing_day")&&!c.isNull("due_day")){cards.add(c);names.add(cardLabel(c.optString("id")));}}
+        if(cards.isEmpty()){Toast.makeText(a,"Cadastre um cartão ativo em Carteiras.",Toast.LENGTH_LONG).show();return;}
+        ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        Spinner select=entrySelect(p,"Cartão",names.toArray(new String[0]));
+        EditText title=entryField(p,"Descrição",InputType.TYPE_CLASS_TEXT,160),category=entryField(p,"Categoria",InputType.TYPE_CLASS_TEXT,100);
+        EditText amount=entryField(p,"Valor de cada parcela (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14),count=entryField(p,"Número de parcelas",InputType.TYPE_CLASS_NUMBER,3);count.setText("1");
+        final LocalDate[] purchase={LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"))};
+        TextView dateButton=control(p,"Data da compra: "+date(purchase[0].toString()),()->{},false);
+        TextView preview=label(p,"Informe o valor para conferir o total.",14,fg,true,8);
+        Runnable recalc=()->{try{JSONObject c=cards.get(select.getSelectedItemPosition());int n=NativeCardPolicy.number(count.getText().toString(),360);BigDecimal per=NativeWalletPolicy.amount(amount.getText().toString());int close=c.getInt("closing_day"),due=c.getInt("due_day");preview.setText("Total: "+money(NativeInvoicePolicy.total(per,n))+" • "+n+"x\nPrimeira fatura: "+date(NativeInvoicePolicy.due(purchase[0],close,due,0).toString())+"\nÚltima fatura: "+date(NativeInvoicePolicy.due(purchase[0],close,due,n-1).toString()));}catch(Exception ex){preview.setText("Informe valor e quantidade válidos.");}};
+        TextWatcher watcher=new TextWatcher(){public void beforeTextChanged(CharSequence x,int st,int c,int after){}public void onTextChanged(CharSequence x,int st,int before,int c){recalc.run();}public void afterTextChanged(Editable e){}};
+        amount.addTextChangedListener(watcher);count.addTextChangedListener(watcher);select.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> parent,View v,int pos,long id){recalc.run();}public void onNothingSelected(AdapterView<?> parent){}});
+        dateButton.setOnClickListener(v->{android.app.DatePickerDialog picker=new android.app.DatePickerDialog(a,(view,y,m,d)->{purchase[0]=LocalDate.of(y,m+1,d);dateButton.setText("Data da compra: "+date(purchase[0].toString()));recalc.run();},purchase[0].getYear(),purchase[0].getMonthValue()-1,purchase[0].getDayOfMonth());picker.show();});
+        TextView error=label(p,"",13,red,true,4);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Compra no cartão").setView(s).setNegativeButton("Cancelar",null).setPositiveButton("Salvar compra",null).create();entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            JSONObject payload;try{JSONObject c=cards.get(select.getSelectedItemPosition());NativeDraft draft=new NativeDraft("expense","pending",purchase[0].toString(),amount.getText().toString(),title.getText().toString(),category.getText().toString(),"Conta Principal");payload=new JSONObject().put("p_card",c.getString("id")).put("p_revision",c.getLong("revision")).put("p_title",draft.title).put("p_category",draft.category).put("p_amount",draft.amount.toPlainString()).put("p_date",draft.date).put("p_count",NativeCardPolicy.number(count.getText().toString(),360));}catch(Exception ex){error.setText(ex instanceof IllegalArgumentException?ex.getMessage():"Confira os dados.");return;}
+            submitInvoice(dialog,error,"purchase",payload,null);
+        });
+    }
+    void receiptSelected(android.net.Uri uri){if(editing()&&receiptLabel!=null){selectedReceipt=uri;receiptLabel.setText(uri==null?"Nenhum comprovante selecionado":"Comprovante selecionado • será validado ao salvar");}}
+    private void openPayment(String id,String due,JSONArray ids,BigDecimal amount){
+        if(!available||busy||editing()||!invoicesReady())return;
+        selectedReceipt=null;ScrollView s=new ScrollView(a);LinearLayout p=column();pad(p,16);s.addView(p);
+        label(p,cardLabel(id)+" • "+date(due),17,fg,true,6);label(p,money(amount),25,fg,true,8);
+        label(p,"Liquidação integral de "+ids.length()+" lançamento(s), pela Conta Principal. Registre somente um pagamento já realizado. A baixa não poderá ser desfeita nesta versão.",14,muted,false,10);
+        receiptLabel=label(p,"Nenhum comprovante selecionado",13,muted,false,6);
+        control(p,"Selecionar comprovante",()->{try{android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);intent.setType("*/*");intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/jpeg","image/png","image/webp"});a.startActivityForResult(intent,81);}catch(Exception ex){receiptLabel.setText("Seletor de arquivos indisponível.");}},false);
+        label(p,"PDF, JPG, PNG ou WEBP de até 10 MB. O arquivo será salvo de forma criptografada até a confirmação.",12,muted,false,8);
+        TextView error=label(p,"",13,red,true,4);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Registrar pagamento").setView(s).setNegativeButton("Cancelar",null).setPositiveButton("Confirmar baixa",null).create();entryDialog.setOnDismissListener(d->{entryDialog=null;selectedReceipt=null;receiptLabel=null;});entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(selectedReceipt==null){error.setText("Selecione o comprovante.");return;}
+            try{JSONObject payload=new JSONObject().put("p_card",id).put("p_due",due).put("p_expected_ids",ids).put("p_amount",amount.toPlainString());submitInvoice(dialog,error,"payment",payload,selectedReceipt);}catch(Exception ex){error.setText("Pagamento inválido.");}
+        });
+    }
+    private void submitInvoice(AlertDialog dialog,TextView error,String kind,JSONObject payload,android.net.Uri uri){
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+        invoiceSaver.save(kind,payload,uri,result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Operação salva. Aguarde confirmação do servidor.",Toast.LENGTH_LONG).show();}else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
+    }
     private void confirmReverse(JSONObject m){
         if(!available||busy||editing()||reversalQueued(m.optString("id")))return;
         entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Estornar transferência?").setMessage("Será registrado um movimento inverso na mesma data, preservando o histórico.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",null).create();
@@ -386,6 +464,7 @@ final class NativeUi {
         for(int i=0;i<outbox.length();i++){
             JSONObject item=outbox.optJSONObject(i);if(item==null)continue;JSONObject x=item.optJSONObject("payload");if(x==null)continue;
             String kind=item.optString("kind","create");boolean mutation="mutation".equals(kind);
+            if("purchase".equals(kind)||"payment".equals(kind)){LinearLayout c=card(p,surface);label(c,"purchase".equals(kind)?"Compra • "+x.optString("p_title"):"Pagamento de fatura • "+date(x.optString("p_due")),16,fg,true,5);label(c,money(decimal(x,"p_amount"))+("purchase".equals(kind)?" por parcela • "+x.optInt("p_count")+"x":""),14,fg,false,5);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,5);if(NativeMutationPolicy.terminal(item.optString("result")))control(c,"Descartar operação",()->confirmDiscard(x.optString("p_operation")),false);continue;}
             if("card".equals(kind)){LinearLayout c=card(p,surface);label(c,"Cartão • "+x.optString("p_bank")+" · "+x.optString("p_name"),16,fg,true,5);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,5);if(NativeMutationPolicy.terminal(item.optString("result")))control(c,"Descartar operação",()->confirmDiscard(x.optString("p_operation")),false);continue;}
             if("transfer".equals(kind)||"reverse".equals(kind)){LinearLayout c=card(p,surface);label(c,"transfer".equals(kind)?"Transferência • "+x.optString("p_source")+" → "+x.optString("p_destination"):"Estorno de transferência",16,fg,true,5);if("transfer".equals(kind))label(c,money(decimal(x,"p_amount")),16,fg,true,4);label(c,item.optString("error","Aguardando confirmação do servidor"),13,blue,false,0);continue;}
             LinearLayout c=card(p,surface);label(c,mutation?("delete".equals(x.optString("p_action"))?"Excluir • ":"Editar • ")+item.optString("label"):x.optString("p_title"),16,fg,true,4);

@@ -56,6 +56,28 @@ final class NativeQueue {
         java.math.BigDecimal limit=NativeCardPolicy.limit(input.optString("p_limit",""));p.put("p_limit",limit==null?JSONObject.NULL:limit.toPlainString());
         q.put(new JSONObject().put("owner",state.getString("user")).put("kind","card").put("payload",p));state.put("outbox",q);
     }
+    static void invoice(JSONObject state,String kind,JSONObject input,byte[] receipt,String mime) throws Exception {
+        JSONArray q=items(state);if(q.length()>=MAX)throw new IllegalArgumentException("Fila cheia.");
+        JSONObject p=new JSONObject(input.toString());String operation=UUID.randomUUID().toString();String card=p.getString("p_card");
+        if(!NativeIdentity.validId(card))throw new IllegalArgumentException("Cartão inválido.");
+        JSONObject snapshot=state.optJSONObject("invoices");if(snapshot==null||snapshot.optBoolean("overflow"))throw new IllegalArgumentException("Sincronize as faturas primeiro.");
+        JSONObject item=new JSONObject().put("owner",state.getString("user")).put("kind",kind);
+        if("purchase".equals(kind)){
+            JSONObject cards=state.optJSONObject("cards"),current=null;if(cards!=null){JSONArray list=cards.getJSONArray("cards");for(int i=0;i<list.length();i++){JSONObject c=list.getJSONObject(i);if(card.equals(c.optString("id")))current=c;}}
+            if(current==null||!current.optBoolean("active")||current.isNull("closing_day")||current.isNull("due_day")||current.getLong("revision")!=p.getLong("p_revision"))throw new IllegalArgumentException("Cartão desatualizado.");
+            NativeDraft draft=new NativeDraft("expense","pending",p.getString("p_date"),p.getString("p_amount"),p.getString("p_title"),p.getString("p_category"),"Conta Principal");
+            p.put("p_title",draft.title).put("p_category",draft.category).put("p_amount",draft.amount.toPlainString());
+            NativeInvoicePolicy.total(draft.amount,p.getInt("p_count"));
+        }else if("payment".equals(kind)){
+            for(int i=0;i<q.length();i++){JSONObject x=q.getJSONObject(i);if("payment".equals(x.optString("kind"))&&!NativeMutationPolicy.terminal(x.optString("result")))throw new IllegalArgumentException("Já há um pagamento aguardando confirmação. Sincronize primeiro.");}
+            String ext=NativeInvoicePolicy.extension(mime,receipt);String due=p.getString("p_due");
+            JSONArray ids=new JSONArray();java.math.BigDecimal total=java.math.BigDecimal.ZERO;JSONArray rows=snapshot.getJSONArray("rows");
+            for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);if(card.equals(r.optString("card_id"))&&due.equals(r.optString("due_date"))&&"pending".equals(r.optString("status"))){ids.put(r.getString("id"));total=total.add(new java.math.BigDecimal(r.getString("amount")));}}
+            if(ids.length()==0||!ids.toString().equals(p.getJSONArray("p_expected_ids").toString())||total.compareTo(new java.math.BigDecimal(p.getString("p_amount")))!=0)throw new IllegalArgumentException("Fatura alterada. Revise antes de pagar.");
+            p.put("p_receipt_path","phase15-"+operation+"."+ext);item.put("mime",mime).put("receipt",android.util.Base64.encodeToString(receipt,android.util.Base64.NO_WRAP));
+        }else throw new IllegalArgumentException("Operação inválida.");
+        p.put("p_group",state.getString("group")).put("p_operation",operation);item.put("payload",p);q.put(item);state.put("outbox",q);
+    }
     static void discardResolved(JSONObject state,String operation) throws Exception {
         JSONArray q=items(state),next=new JSONArray();boolean found=false;
         for(int i=0;i<q.length();i++){JSONObject item=q.getJSONObject(i);JSONObject p=payload(item,state);
@@ -67,11 +89,13 @@ final class NativeQueue {
         if(!NativeIdentity.owned(state.optString("user"),state.optString("group"),item.optString("owner"),p.optString("p_group")))throw new NativeApi.MembershipFailure();
         if(!NativeIdentity.validId(p.optString("p_operation")))throw new NativeApi.MembershipFailure();
         String kind=item.optString("kind","create");
-        if(!"create".equals(kind)&&!"mutation".equals(kind)&&!"transfer".equals(kind)&&!"reverse".equals(kind)&&!"card".equals(kind))throw new NativeApi.MembershipFailure();
+        if(!"create".equals(kind)&&!"mutation".equals(kind)&&!"transfer".equals(kind)&&!"reverse".equals(kind)&&!"card".equals(kind)&&!"purchase".equals(kind)&&!"payment".equals(kind))throw new NativeApi.MembershipFailure();
         if("mutation".equals(kind)&&(!("edit".equals(p.optString("p_action"))||"delete".equals(p.optString("p_action")))||p.optString("p_id").isEmpty()||p.optLong("p_revision",-1)<0))throw new NativeApi.MembershipFailure();
         if("reverse".equals(kind)&&!NativeIdentity.validId(p.optString("p_id")))throw new NativeApi.MembershipFailure();
         if("transfer".equals(kind)&&!NativeWalletPolicy.direction(p.optString("p_source"),p.optString("p_destination")))throw new NativeApi.MembershipFailure();
         if("card".equals(kind)&&!NativeIdentity.validId(p.optString("p_id")))throw new NativeApi.MembershipFailure();
+        if(("purchase".equals(kind)||"payment".equals(kind))&&!NativeIdentity.validId(p.optString("p_card")))throw new NativeApi.MembershipFailure();
+        if("payment".equals(kind)&&!NativeMutationPolicy.terminal(item.optString("result"))&&(!item.has("receipt")||!p.optString("p_receipt_path").matches("phase15-"+p.optString("p_operation")+"\\.(pdf|jpg|png|webp)")))throw new NativeApi.MembershipFailure();
         return p;
     }
 }

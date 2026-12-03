@@ -145,6 +145,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==81){if(dashboard!=null)dashboard.receiptSelected(result==RESULT_OK&&data!=null?data.getData():null);return;}
         if(request!=7||result!=RESULT_OK||busy)return;
         setBusy(true);worker.execute(()->{
             try{JSONObject loaded=store.read();post(()->{state=loaded;unlocked=true;setBusy(false);if(loaded.optBoolean("blocked")){showLogin("Valide novamente a mesma conta para recuperar a fila local.");}else if(network())sync();else showDashboard("Sem internet • última sincronização");});}
@@ -188,7 +189,7 @@ public final class MainActivity extends Activity {
                 if(revoked){
                     if(NativeQueue.count(current)>0){
                         JSONObject blocked=current;
-                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
+                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
                         JSONObject protectedState=blocked;
                         post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
                     }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
@@ -203,7 +204,7 @@ public final class MainActivity extends Activity {
     }
     private void showDashboard(String message){
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -222,6 +223,20 @@ public final class MainActivity extends Activity {
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
         });
+    }
+    private void saveInvoice(String kind,JSONObject payload,android.net.Uri uri,java.util.function.Consumer<String> result){
+        changeQueue(next->{
+            byte[] bytes=null;String mime=null;
+            if("payment".equals(kind)){
+                if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("Selecione um comprovante.");
+                mime=getContentResolver().getType(uri);
+                try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                    if(in==null)throw new IllegalArgumentException("Arquivo indisponível.");
+                    byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>10*1024*1024)throw new IllegalArgumentException("Comprovante de até 10 MB.");out.write(buf,0,n);}bytes=out.toByteArray();
+                }
+            }
+            NativeQueue.invoice(next,kind,payload,bytes,mime);
+        },result,true);
     }
     private void saveCard(JSONObject payload,java.util.function.Consumer<String> result){changeQueue(next->NativeQueue.card(next,payload),result,true);}
     private void saveWallet(String kind,String source,String destination,String amount,String date,String target,java.util.function.Consumer<String> result){

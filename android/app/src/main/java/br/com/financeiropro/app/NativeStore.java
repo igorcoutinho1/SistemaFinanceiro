@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Private, authenticated encryption at rest. Never writes plaintext or password. */
 final class NativeStore {
     private static final String ALIAS = "financeiro_native_snapshot_v1";
-    private static final int MAX = 8 * 1024 * 1024;
+    private static final int MAX = 24 * 1024 * 1024;
     private final AtomicFile file;
     NativeStore(Context context) {
         file = new AtomicFile(new File(context.getNoBackupFilesDir(), "native-snapshot.bin"));
