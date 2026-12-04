@@ -39,6 +39,8 @@ final class NativeUi {
     interface CardSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final CardSaver cardSaver;
     interface InvoiceSaver {void save(String kind,JSONObject payload,android.net.Uri receipt,java.util.function.Consumer<String> result);}
+    interface BudgetSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
+    private final BudgetSaver budgetSaver;
     interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final GoalSaver goalSaver;private JSONObject goalData;private boolean goalsOpen=false,calendarOpen=false;private java.time.YearMonth calendarMonth=java.time.YearMonth.now(java.time.ZoneId.of("America/Sao_Paulo"));private LocalDate calendarDay=LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));private String calendarKind="all",calendarStatus="all",calendarWallet=null,calendarCategory=null;private int goalPage=0;
     private final InvoiceSaver invoiceSaver;private JSONObject invoiceData;private android.net.Uri selectedReceipt;private TextView receiptLabel;
@@ -63,7 +65,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -270,6 +272,11 @@ final class NativeUi {
         for(int i=0;i<12;i++){JSONObject m=series.optJSONObject(i);max=max.max(decimal(m,"income")).max(decimal(m,"expense"));yearIncome=yearIncome.add(decimal(m,"income"));yearExpense=yearExpense.add(decimal(m,"expense"));if(m.optInt("paid_count")>0)coverage++;}
         label(history,"Receitas: "+money(yearIncome)+" • Despesas: "+money(yearExpense),13,fg,false,5);
         label(history,coverage+"/12 meses com lançamentos liquidados. O mês atual ainda está em andamento.",12,muted,false,8);
+        JSONObject previous=series.optJSONObject(10),before=series.optJSONObject(9);
+        if(previous.optInt("paid_count")>0&&before.optInt("paid_count")>0&&decimal(before,"expense").signum()>0){
+            BigDecimal change=NativeIntelligence.utilization(decimal(previous,"expense").subtract(decimal(before,"expense")),decimal(before,"expense"));
+            label(history,"Despesas pagas • "+monthText(previous.optString("month"))+" versus "+monthText(before.optString("month"))+": "+(change.signum()>0?"+":"")+change.toPlainString().replace('.',',')+"%",13,change.signum()>0?red:fg,true,8);
+        }else label(history,"Comparativo entre meses encerrados indisponível: base anterior sem despesas ou registros liquidados.",12,muted,false,8);
         for(int i=0;i<12;i++){JSONObject m=series.optJSONObject(i);cumulative=cumulative.add(balance(m));label(history,monthText(m.optString("month")),14,fg,true,5);
             if(m.optInt("count")==0){label(history,"Sem lançamentos registrados",12,muted,false,7);continue;}
             bar(history,"Receitas",decimal(m,"income"),max,green);bar(history,"Despesas",decimal(m,"expense"),max,red);
@@ -290,8 +297,10 @@ final class NativeUi {
         else for(int i=0;i<budgets.length();i++){JSONObject b=budgets.optJSONObject(i);String name=b.optString("category_name");BigDecimal limit=decimal(b,"monthly_limit"),paid=spent.getOrDefault(NativeIntelligence.categoryKey(name),BigDecimal.ZERO);
             BigDecimal used=NativeIntelligence.utilization(paid,limit);label(budget,name+" • "+used.toPlainString().replace('.',',')+"%",14,fg,true,4);
             bar(budget,"Pago / limite "+money(limit),paid,limit,paid.compareTo(limit)>0?red:blue);
-            label(budget,(paid.compareTo(limit)>0?"Excedido: ":"Restante: ")+money(limit.subtract(paid).abs()),13,paid.compareTo(limit)>0?red:muted,false,8);}
-        label(budget,"Limites atuais da família. Cadastro e edição pela web nesta etapa.",12,muted,false,8);
+            label(budget,(paid.compareTo(limit)>0?"Excedido: ":"Restante: ")+money(limit.subtract(paid).abs()),13,paid.compareTo(limit)>0?red:muted,false,8);
+            if("admin".equals(accountRole)){control(budget,"Editar limite • "+name,()->openBudget(b,false),false);control(budget,"Excluir orçamento • "+name,()->openBudget(b,true),false);}}
+        if(intel.optBoolean("budgets_available")&&"admin".equals(accountRole))control(budget,"+ Novo orçamento",()->openBudget(null,false),true);
+        label(budget,"Limites atuais da família. Somente administradores podem alterar; exige internet.",12,muted,false,8);
         LinearLayout family=card(p,surface);label(family,"Comparativo familiar • mês atual",17,fg,true,8);
         JSONArray people=intel.optJSONArray("family");
         if(!intel.optBoolean("family_available"))label(family,"Análise familiar indisponível nesta consulta.",13,muted,false,8);
@@ -302,6 +311,29 @@ final class NativeUi {
             label(family,"A receber: "+money(decimal(f,"pending_income"))+" • A pagar: "+money(decimal(f,"pending_expense")),13,muted,false,4);
             label(family,"Resultado: "+money(income.subtract(expense))+" • "+f.optLong("count")+" lançamento(s)",13,muted,false,8);}
         label(family,"Distribuição por autor do lançamento; não representa necessariamente quem consumiu ou pagou.",12,muted,false,5);
+    }
+    private void openBudget(JSONObject b,boolean remove){
+        if(!available||busy||editing()||!"admin".equals(accountRole))return;
+        ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
+        EditText category=entryField(form,"Categoria",InputType.TYPE_CLASS_TEXT,100);
+        EditText amount=entryField(form,"Limite mensal (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14);
+        if(b!=null){category.setText(b.optString("category_name"));category.setEnabled(false);amount.setText(b.optString("monthly_limit"));}
+        if(remove){amount.setEnabled(false);label(form,"Remover o orçamento não exclui os lançamentos financeiros.",14,muted,false,8);}
+        TextView error=label(form,"",13,red,true,4);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle(remove?"Excluir orçamento":b==null?"Novo orçamento":"Editar orçamento").setView(view).setNegativeButton("Cancelar",null).setPositiveButton(remove?"Excluir":"Salvar",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            JSONObject payload;
+            try{
+                String name=category.getText().toString().trim();if(name.isEmpty()||name.length()>100)throw new IllegalArgumentException("Informe uma categoria válida.");
+                payload=new JSONObject().put("p_action",remove?"delete":b==null?"create":"edit").put("p_id",b==null?JSONObject.NULL:b.getString("id"))
+                    .put("p_category",name).put("p_limit",remove?JSONObject.NULL:NativeWalletPolicy.amount(amount.getText().toString()).toPlainString())
+                    .put("p_expected",b==null?JSONObject.NULL:b.getString("monthly_limit"));
+            }catch(Exception ex){error.setText(ex instanceof IllegalArgumentException?ex.getMessage():"Confira os dados.");return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            budgetSaver.save(payload,result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Orçamento confirmado no servidor.",Toast.LENGTH_SHORT).show();}
+                else{dialog.dismiss();new AlertDialog.Builder(a,dialogTheme()).setTitle("Orçamento").setMessage(result).setPositiveButton("OK",null).show();}});
+        });
     }
     private void analysis(LinearLayout p){
         label(p,"Análises",23,fg,true,5);label(p,"Despesas pagas e movimentação por carteira",14,muted,false,14);

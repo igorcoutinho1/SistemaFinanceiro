@@ -214,7 +214,7 @@ public final class MainActivity extends Activity {
     }
     private void showDashboard(String message){
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -232,6 +232,29 @@ public final class MainActivity extends Activity {
                 store.write(next);
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
+        });
+    }
+    private void saveBudget(JSONObject payload,java.util.function.Consumer<String> result){
+        if(busy||!unlocked||!deviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())||!network()){
+            result.accept("Conecte-se à internet e valide a sessão antes de alterar orçamentos.");return;
+        }
+        if(!"admin".equals(state.optString("role"))){result.accept("Somente administradores podem gerenciar orçamentos.");return;}
+        JSONObject current=state;setBusy(true);
+        worker.execute(()->{
+            String error=null;boolean confirmed=false;
+            try{JSONObject next=new JSONObject(current.toString());
+                confirmed=api.budgetOperation(next,store,payload);
+                if(!confirmed)error="O orçamento já existe ou foi alterado. Atualize a consulta antes de tentar novamente.";
+                next.remove("intelligence");store.write(next);
+            }catch(NativeApi.HttpFailure ex){
+                error=ex.status==404?"Migração 038 de orçamentos ainda não instalada no Supabase.":ex.status==401||ex.status==403?"Operação não autorizada. Valide novamente sua sessão.":"Não foi possível confirmar a operação. Sincronize antes de repetir.";
+            }catch(IllegalArgumentException ex){error=ex.getMessage();}
+            catch(Exception ex){error="Não foi possível confirmar a operação. Sincronize antes de repetir.";}
+            JSONObject recovered=current;try{recovered=store.read();}catch(Exception ignored){}final JSONObject latest=recovered;
+            final boolean saved=confirmed;final String msg=error;
+            post(()->{state=latest;setBusy(false);if(saved)result.accept(null);else result.accept(msg==null?"Operação não confirmada.":msg);
+                if(unlocked&&network()){if(state!=null)state.remove("intelligence");sync();}
+            });
         });
     }
     private void saveGoal(JSONObject payload,java.util.function.Consumer<String> result){changeQueue(next->NativeQueue.goal(next,payload),result,true);}

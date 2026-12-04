@@ -151,6 +151,17 @@ final class NativeApi {
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
     }
+    boolean budgetOperation(JSONObject state,NativeStore store,JSONObject payload) throws Exception {
+        refreshIfNeeded(state,store);
+        String token=state.getString("access"),user=uuid(state.getString("user")),group=uuid(state.getString("group"));
+        JSONObject authUser=new JSONObject(request("/auth/v1/user",token,null)),member=membership(token,user);
+        if(!NativeIdentity.sameId(user,authUser.optString("id"))||!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+        if(!"admin".equals(member.optString("role")))throw new IllegalArgumentException("Somente administradores podem gerenciar orçamentos.");
+        JSONObject args=new JSONObject(payload.toString()).put("p_group",group);
+        JSONObject reply=new JSONObject(request("/rest/v1/rpc/android_budget_operation",token,args));
+        if(!NativeIdentity.sameId(group,reply.optString("group")))throw new MembershipFailure();
+        return reply.getBoolean("ok");
+    }
     private JSONObject readIntelligence(String group,String token,LocalDate start) throws Exception {
         java.time.YearMonth current=java.time.YearMonth.from(start);
         java.util.Map<java.time.YearMonth,NativeIntelligence.Month> months=NativeIntelligence.months(current);

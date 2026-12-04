@@ -11,3 +11,6 @@
 ## Validação
 
 Workflow existente Android Beta - APK: testes de modelos Java, assembleDebug, lintDebug, assinatura permanente, compatibilidade com o APK 1.6.0 e teste de atualização no emulador. Release beta somente após sucesso. Sem migração SQL. Teste também no aparelho com duas contas da mesma família e famílias distintas; confira histórico, pagamentos, orçamentos e comportamento offline, revogação de sessão, notificações e atualização preservando dados. Não usar APK assinado com chave de desenvolvimento para atualizar uma instalação oficial.
+
+## 1.7.1 — gerenciamento de orçamentos
+Execute a migração 038 no Supabase SQL Editor antes de testar gravações. Ela cria apenas a RPC android_budget_operation, com validação de administrador no servidor, grupo obrigatório e comparação do limite anterior para evitar sobrescrever mudanças concorrentes. A edição modifica apenas o teto; para trocar categoria, crie outro orçamento e remova o antigo. Operações online, sem fila. O comparativo utiliza os dois meses anteriores encerrados, sem misturar o mês corrente. Patrimônio real e Firebase permanecem pendentes.
