@@ -172,7 +172,7 @@ final class NativeUi {
         LinearLayout hero=card(p,color("#1D4ED8"));label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
-        NativePlanning.Result plan=NativePlanning.calculate(rows,LocalDate.now());
+        NativePlanning.Result plan=NativePlanning.calculate(rows,calendarToday());
         LinearLayout planning=card(p,surface);label(planning,"Planejamento financeiro",17,fg,true,8);
         label(planning,"Despesas atrasadas: "+money(plan.overdue)+" • "+plan.overdueCount,14,red,false,5);
         label(planning,"Vencem hoje: "+money(plan.dueToday)+" • "+plan.todayCount,14,fg,false,5);
@@ -614,6 +614,20 @@ final class NativeUi {
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
         LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Compras no cartão, pagamentos de faturas e caixinhas também usam a fila protegida. Recorrências ainda serão incorporadas.",14,muted,false,0);
+        LinearLayout alerts=card(p,surface);label(alerts,"Notificações e atualizações",17,fg,true,8);
+        label(alerts,"Alertas nativos, sem nomes nem valores. As despesas usam a última cópia válida do mês.",13,muted,false,8);
+        control(alerts,NativeNotifications.enabled(a)?"Configurar notificações do Android":"Permitir notificações",()->NativeNotifications.settings(a),true);
+        android.content.SharedPreferences alertPrefs=a.getSharedPreferences("native_alert_settings",Context.MODE_PRIVATE);
+        CheckBox dueEnabled=new CheckBox(a);dueEnabled.setText("Lembretes de despesas");dueEnabled.setTextColor(fg);dueEnabled.setChecked(alertPrefs.getBoolean("due_enabled",true));add(alerts,dueEnabled,4);
+        dueEnabled.setOnCheckedChangeListener((b,on)->{alertPrefs.edit().putBoolean("due_enabled",on).apply();if(!on)NativeNotifications.cancelDue(a);});
+        CheckBox overdue=new CheckBox(a);overdue.setText("Incluir despesas atrasadas");overdue.setTextColor(fg);overdue.setChecked(alertPrefs.getBoolean("overdue",true));add(alerts,overdue,4);
+        overdue.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("overdue",on).apply());
+        label(alerts,"Antecedência dos lembretes",13,fg,true,4);
+        RadioGroup lead=new RadioGroup(a);int[] days={1,3,5};for(int d:days){RadioButton option=new RadioButton(a);option.setId(1700+d);option.setText(d+" dia(s) antes");option.setTextColor(fg);lead.addView(option);}
+        lead.check(1700+alertPrefs.getInt("due_days",3));lead.setOnCheckedChangeListener((g,id)->alertPrefs.edit().putInt("due_days",id-1700).apply());add(alerts,lead,4);
+        CheckBox wifi=new CheckBox(a);wifi.setText("Baixar APK automaticamente via Wi-Fi não tarifado");wifi.setTextColor(fg);wifi.setChecked(NativeUpdater.autoWifi(a));add(alerts,wifi,4);
+        wifi.setOnCheckedChangeListener((b,on)->a.getSharedPreferences("native_updates",Context.MODE_PRIVATE).edit().putBoolean("auto_wifi",on).apply());
+        label(alerts,"O Android confirma a instalação. Verificações periódicas podem atrasar.",12,muted,false,8);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
     }

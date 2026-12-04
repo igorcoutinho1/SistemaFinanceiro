@@ -42,8 +42,8 @@ public final class MainActivity extends Activity {
         if(!foreground)return;
         boolean now=network();
         if(unlocked&&state!=null){
-            if(!deviceSecure()){if(dashboard!=null)dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");handler.postDelayed(this,5000);return;}
-            if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&dashboard!=null)dashboard.hideData("Acesso offline expirado. Conecte-se para validar sua família.");
+            if(!deviceSecure()){NativeNotifications.cancelDue(this);if(dashboard!=null)dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");handler.postDelayed(this,5000);return;}
+            if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){NativeNotifications.cancelDue(this);if(dashboard!=null)dashboard.hideData("Acesso offline expirado. Conecte-se para validar sua família.");}
         }
         if(unlocked&&state!=null&&!busy&&(dashboard==null||!dashboard.editing())){
             if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&!now)showDashboard("Acesso offline expirado. Conecte-se para validar sua família.");
@@ -57,10 +57,18 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store=new NativeStore(this);
+        NativeNotifications.schedule(this);
+        worker.execute(()->NativeUpdater.cleanupInstalled(this));
         updater=new NativeUpdater(this,this::network,()->foreground&&!busy&&(dashboard==null||!dashboard.editing()));
         if(store.exists())showLocked();else showLogin("");
     }
     @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==1700&&unlocked&&state!=null)worker.execute(()->{
+            synchronized(NativeStore.LOCK){try{NativeNotifications.due(this,store.read());}catch(Exception ignored){}}
+        });
+    }
     @Override protected void onPause(){setPasswordVisible(false);foreground=false;handler.removeCallbacks(tick);super.onPause();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);worker.shutdown();if(updater!=null)updater.close();super.onDestroy();}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}

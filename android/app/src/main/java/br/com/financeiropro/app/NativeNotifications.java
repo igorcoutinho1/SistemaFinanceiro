@@ -17,7 +17,7 @@ final class NativeNotifications {
         nm.createNotificationChannel(new NotificationChannel(DUE_CHANNEL,"Vencimentos financeiros",NotificationManager.IMPORTANCE_DEFAULT));
         nm.createNotificationChannel(new NotificationChannel(UPDATE_CHANNEL,"Atualizações do aplicativo",NotificationManager.IMPORTANCE_DEFAULT));
         JobScheduler js=c.getSystemService(JobScheduler.class);
-        if(js.getPendingJob(JOB)==null)js.schedule(new JobInfo.Builder(JOB,new ComponentName(c,NativeNotificationJob.class)).setPeriodic(3*60*60*1000L).setPersisted(true).build());
+        if(js.getPendingJob(JOB)==null)js.schedule(new JobInfo.Builder(JOB,new ComponentName(c,NativeNotificationJob.class)).setPeriodic(30*60*1000L).setPersisted(true).build());
     }
     static boolean enabled(Context c) {
         return (Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
@@ -52,10 +52,14 @@ final class NativeNotifications {
         if(!c.getSystemService(KeyguardManager.class).isDeviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())){cancelDue(c);return;}
         LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));
         if(!today.withDayOfMonth(1).toString().equals(state.optString("month"))){cancelDue(c);return;}
+        android.content.SharedPreferences settings=c.getSharedPreferences("native_alert_settings",0);
+        if(!settings.getBoolean("due_enabled",true)){cancelDue(c);return;}
+        int days=settings.getInt("due_days",3);
+        boolean overdue=settings.getBoolean("overdue",true);
         boolean pending=false;JSONArray rows=state.optJSONArray("rows");
         if(rows!=null)for(int i=0;i<rows.length();i++){
             JSONObject r=rows.optJSONObject(i);if(r==null||!"expense".equals(r.optString("type"))||!"pending".equals(r.optString("status")))continue;
-            try{if(!LocalDate.parse(r.getString("due_date")).isAfter(today.plusDays(3))){pending=true;break;}}catch(Exception ignored){}
+            try{LocalDate date=LocalDate.parse(r.getString("due_date"));if(date.isBefore(today)?overdue:!date.isAfter(today.plusDays(days))){pending=true;break;}}catch(Exception ignored){}
         }
         if(!pending){cancelDue(c);return;}
         android.content.SharedPreferences prefs=c.getSharedPreferences("native_alerts",0);
@@ -63,10 +67,10 @@ final class NativeNotifications {
         if(notify(c,DUE_CHANNEL,DUE,"Financeiro PRO • Vencimentos","Existem despesas pendentes próximas do vencimento ou em atraso. Abra o aplicativo para conferir os dados sincronizados."))
             prefs.edit().putString("due_day",today.toString()).apply();
     }
-    static void update(Context c,int code,String name){
+    static void update(Context c,int code,String name,boolean ready){
         android.content.SharedPreferences prefs=c.getSharedPreferences("native_alerts",0);
-        if(code<=BuildConfig.VERSION_CODE||prefs.getInt("update_code",0)>=code)return;
-        if(notify(c,UPDATE_CHANNEL,UPDATE,"Financeiro PRO • Nova versão","Versão "+name+" disponível. Abra o aplicativo para atualizar."))
-            prefs.edit().putInt("update_code",code).apply();
+        if(code<=BuildConfig.VERSION_CODE||prefs.getInt("update_code",0)>code||(prefs.getInt("update_code",0)==code&&(!ready||prefs.getBoolean("update_ready",false))))return;
+        if(notify(c,UPDATE_CHANNEL,UPDATE,"Financeiro PRO • "+(ready?"APK pronto":"Nova versão"),"Versão "+name+(ready?" baixada e verificada. Abra o aplicativo para instalar.":" disponível. Abra o aplicativo para atualizar.")))
+            prefs.edit().putInt("update_code",code).putBoolean("update_ready",ready).apply();
     }
 }

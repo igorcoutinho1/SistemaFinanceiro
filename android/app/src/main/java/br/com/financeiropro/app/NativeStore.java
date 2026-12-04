@@ -59,10 +59,10 @@ final class NativeStore {
         FileOutputStream out = file.startWrite();
         try { out.write(1); out.write(iv); out.write(encrypted); file.finishWrite(out); }
         catch (Exception e) { file.failWrite(out); throw e; }
-        NativeNotifications.due(context,value);
+        try{NativeNotifications.due(context,value);}catch(RuntimeException ignored){}
     }}
     void clear() throws Exception { synchronized(LOCK) {
-        NativeNotifications.cancelDue(context);
+        try{NativeNotifications.cancelDue(context);}catch(RuntimeException ignored){}
         file.delete();
         keyStore().deleteEntry(ALIAS);
     }}
