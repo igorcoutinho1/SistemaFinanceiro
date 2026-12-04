@@ -40,7 +40,7 @@ final class NativeUi {
     private final CardSaver cardSaver;
     interface InvoiceSaver {void save(String kind,JSONObject payload,android.net.Uri receipt,java.util.function.Consumer<String> result);}
     interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
-    private final GoalSaver goalSaver;private JSONObject goalData;private boolean goalsOpen=false;private int goalPage=0;
+    private final GoalSaver goalSaver;private JSONObject goalData;private boolean goalsOpen=false,calendarOpen=false;private java.time.YearMonth calendarMonth=java.time.YearMonth.now(java.time.ZoneId.of("America/Sao_Paulo"));private LocalDate calendarDay=LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));private String calendarKind="all",calendarStatus="all",calendarWallet=null,calendarCategory=null;private int goalPage=0;
     private final InvoiceSaver invoiceSaver;private JSONObject invoiceData;private android.net.Uri selectedReceipt;private TextView receiptLabel;
     private JSONObject identity;
     private final Map<NativeFinance.Entry,JSONObject> metadata=new IdentityHashMap<>();
@@ -123,14 +123,14 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString());
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","");
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -146,17 +146,19 @@ final class NativeUi {
     private String money(BigDecimal n){return currency.format(n);}
     private String date(String d){try{return LocalDate.parse(d).format(DateTimeFormatter.ofPattern("dd/MM/yyyy",BR));}catch(Exception e){return d;}}
     private void navigate(int tab){
-        if(tab==selected&&!goalsOpen)return;
+        if(tab==selected&&!goalsOpen&&!calendarOpen)return;
+        calendarOpen=false;
         goalsOpen=false;
         if(detail!=null){detail.dismiss();detail=null;}
         View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
         selected=tab;render();
     }
-    boolean goHome(){if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
+    boolean goHome(){if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
         for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        if(calendarOpen&&available){calendar(scrollBody());return;}
         if(goalsOpen&&available){goals(scrollBody());return;}
         if(selected==1){transactions();return;}
         LinearLayout p=scrollBody();
@@ -166,6 +168,7 @@ final class NativeUi {
     private void home(LinearLayout p){
         NativeFinance.Summary s=NativeFinance.summarize(rows);
         label(p,"Visão geral",23,fg,true,4);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
+        control(p,"Calendário financeiro",this::openCalendar,false);
         LinearLayout hero=card(p,color("#1D4ED8"));label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
@@ -445,6 +448,80 @@ final class NativeUi {
             walletSaver.save("transfer",forward?"Conta Principal":"Reserva",forward?"Reserva":"Conta Principal",amount,due[0].toString(),"",result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Transferência registrada na fila.",Toast.LENGTH_SHORT).show();}else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
         });
     }
+    String requestedCalendarMonth(){return calendarOpen&&available?calendarMonth.toString():null;}
+    private LocalDate calendarToday(){return LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));}
+    private void openCalendar(){
+        if(!available||busy||editing())return;if(detail!=null){detail.dismiss();detail=null;}
+        goalsOpen=false;calendarOpen=true;calendarDay=calendarToday();calendarMonth=java.time.YearMonth.from(calendarDay);calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;render();
+    }
+    private void changeCalendar(java.time.YearMonth next){
+        if(next.isBefore(NativeCalendar.MIN)||next.isAfter(NativeCalendar.MAX)||busy)return;
+        calendarMonth=next;calendarDay=next.equals(java.time.YearMonth.from(calendarToday()))?calendarToday():next.atDay(1);calendarWallet=null;calendarCategory=null;render();sync.run();
+    }
+    private void calendarFilter(LinearLayout p,String title,String[] choices,String[] values,String current,java.util.function.Consumer<String> change){
+        Spinner spinner=entrySelect(p,title,choices);int index=0;for(int i=0;i<values.length;i++)if(Objects.equals(current,values[i]))index=i;spinner.setSelection(index);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> parent){}public void onItemSelected(AdapterView<?> parent,View v,int pos,long id){if(!Objects.equals(current,values[pos])){change.accept(values[pos]);render();}}});
+    }
+    private void calendar(LinearLayout p){
+        control(p,"Voltar",()->{calendarOpen=false;render();},false);
+        label(p,"Calendário financeiro",23,fg,true,8);
+        LinearLayout nav=row();add(p,nav,8);
+        TextView previous=text("‹",24,blue,true),heading=text(calendarMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy",BR)),18,fg,true),next=text("›",24,blue,true);
+        previous.setGravity(Gravity.CENTER);next.setGravity(Gravity.CENTER);heading.setGravity(Gravity.CENTER);
+        previous.setContentDescription("Mês anterior");next.setContentDescription("Próximo mês");heading.setContentDescription("Escolher mês e ano");
+        nav.addView(previous,new LinearLayout.LayoutParams(dp(48),dp(48)));nav.addView(heading,new LinearLayout.LayoutParams(0,dp(48),1));nav.addView(next,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        previous.setOnClickListener(v->changeCalendar(calendarMonth.minusMonths(1)));next.setOnClickListener(v->changeCalendar(calendarMonth.plusMonths(1)));heading.setOnClickListener(v->chooseCalendarMonth());
+        control(p,"Hoje",()->changeCalendar(java.time.YearMonth.from(calendarToday())),false);
+        control(p,"Atualizar mês",sync,false);
+        JSONArray data=null;long loaded=0;
+        if(identity.optString("month").equals(calendarMonth.atDay(1).toString())){data=identity.optJSONArray("rows");loaded=validated;}
+        else{JSONObject cache=identity.optJSONObject("calendar");JSONObject c=cache==null?null:cache.optJSONObject(calendarMonth.toString());if(c!=null){data=c.optJSONArray("rows");loaded=c.optLong("loaded");}}
+        if(data==null){label(p,"Mês ainda não sincronizado ou acima do limite local. Conecte-se e toque em Atualizar mês. Nenhum saldo foi presumido.",14,muted,false,8);return;}
+        label(p,"Dados de "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,BR).format(new Date(loaded))+" • Fila pendente não incluída",12,muted,false,8);
+        List<NativeCalendar.Entry> entries=new ArrayList<>();Set<String> wallets=new TreeSet<>(),categories=new TreeSet<>();
+        try{for(int i=0;i<data.length();i++){JSONObject x=data.getJSONObject(i);String w=x.isNull("wallet_name")?"Carteira não informada":x.getString("wallet_name"),c=x.isNull("category_name")?"Sem categoria":x.getString("category_name");wallets.add(w);categories.add(c);
+            entries.add(new NativeCalendar.Entry(x.getString("id"),LocalDate.parse(x.getString("due_date")),x.getString("type"),x.getString("status"),decimal(x,"amount"),x.optString("title","Sem descrição"),c,w,x.isNull("card_id")?"":x.getString("card_id"),!x.isNull("card_reference_date"),x.isNull("installment_info")?"":x.getString("installment_info"),!x.isNull("recurrence_id"),x.optBoolean("auto_debit")));}}
+        catch(Exception ex){label(p,"Dados inválidos. Sincronize novamente.",14,red,true,8);return;}
+        if(calendarWallet!=null&&!wallets.contains(calendarWallet))calendarWallet=null;if(calendarCategory!=null&&!categories.contains(calendarCategory))calendarCategory=null;
+        calendarFilter(p,"Tipo",new String[]{"Todos","Receitas","Despesas avulsas","Faturas"},new String[]{"all","income","expense","invoice"},calendarKind,v->calendarKind=v);
+        calendarFilter(p,"Situação",new String[]{"Todos","Liquidados","Pendentes","Em atraso"},new String[]{"all","paid","pending","overdue"},calendarStatus,v->calendarStatus=v);
+        List<String> wn=new ArrayList<>();wn.add("Todas");wn.addAll(wallets);String[] wv=wn.toArray(new String[0]);wv[0]=null;
+        calendarFilter(p,"Carteira",wn.toArray(new String[0]),wv,calendarWallet,v->calendarWallet=v);
+        List<String> cn=new ArrayList<>();cn.add("Todas");cn.addAll(categories);String[] cv=cn.toArray(new String[0]);cv[0]=null;
+        calendarFilter(p,"Categoria",cn.toArray(new String[0]),cv,calendarCategory,v->calendarCategory=v);
+        NativeCalendar.Result result=NativeCalendar.calculate(entries,calendarMonth,calendarToday(),calendarKind,calendarStatus,calendarWallet,calendarCategory);
+        LinearLayout summary=card(p,surface);label(summary,"Resumo do mês filtrado",17,fg,true,8);
+        label(summary,"Receitas recebidas: "+money(result.paidIncome),14,green,true,4);label(summary,"A receber: "+money(result.pendingIncome),14,green,false,4);label(summary,"Despesas pagas: "+money(result.paidExpense),14,red,true,4);label(summary,"A pagar: "+money(result.pendingExpense),14,red,false,4);label(summary,"Em atraso: "+money(result.overdue),14,red,false,4);label(summary,"Resultado liquidado: "+money(result.net()),15,fg,true,4);label(summary,result.count+" lançamento(s)",12,muted,false,0);
+        LinearLayout grid=card(p,surface),week=row();add(grid,week,4);
+        for(String name:new String[]{"Dom","Seg","Ter","Qua","Qui","Sex","Sáb"}){TextView cell=text(name,11,muted,true);cell.setGravity(Gravity.CENTER);week.addView(cell,new LinearLayout.LayoutParams(0,dp(24),1));}
+        List<LocalDate> days=NativeCalendar.cells(calendarMonth);
+        for(int i=0;i<days.size();i+=7){LinearLayout lineRow=row();add(grid,lineRow,3);for(int j=0;j<7;j++){
+            LocalDate d=days.get(i+j);LinearLayout tile=column();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(68),1);lp.setMargins(dp(1),0,dp(1),0);lineRow.addView(tile,lp);if(d==null)continue;
+            NativeCalendar.Day day=result.days.get(d);clickStyle(tile,d.equals(calendarDay)?(dark?color("#263D5A"):color("#E6EEFF")):bg,8);
+            TextView number=label(tile,String.valueOf(d.getDayOfMonth()),14,d.equals(calendarToday())?blue:fg,true,1);number.setGravity(Gravity.CENTER);
+            String marks="";if(day!=null){boolean inc=false,exp=false,inv=false;for(NativeCalendar.Event ev:day.events.values()){inc|="income".equals(ev.kind);exp|="expense".equals(ev.kind);inv|="invoice".equals(ev.kind);}marks=(inc?"R ":"")+(exp?"D ":"")+(inv?"F ":"")+(day.overdue>0?"!":"");TextView mark=label(tile,marks.trim(),10,day.overdue>0?red:blue,true,1);mark.setGravity(Gravity.CENTER);TextView n=label(tile,String.valueOf(day.events.size()),10,muted,false,0);n.setGravity(Gravity.CENTER);}
+            tile.setContentDescription(date(d.toString())+(day==null?", sem eventos":", "+day.events.size()+" eventos"+(day.overdue>0?", em atraso":"")));tile.setFocusable(true);tile.setOnClickListener(v->{calendarDay=d;render();});
+        }}
+        label(p,"R Receita • D Despesa • F Fatura • ! Atraso",12,muted,false,8);
+        label(p,date(calendarDay.toString()),18,fg,true,8);
+        NativeCalendar.Day selectedDay=result.days.get(calendarDay);
+        if(selectedDay==null){label(p,"Nenhum lançamento neste dia com os filtros selecionados.",14,muted,false,8);return;}
+        label(p,"Receitas: "+money(selectedDay.income)+" • Despesas: "+money(selectedDay.expense),14,fg,true,8);
+        for(NativeCalendar.Event event:selectedDay.events.values()){
+            NativeCalendar.Entry first=event.rows.get(0);boolean invoice="invoice".equals(event.kind);
+            LinearLayout item=card(p,surface);label(item,invoice?"Fatura • "+cardLabel(first.card):first.title,16,fg,true,4);label(item,money(event.paid.add(event.pending)),18,first.income()?green:red,true,4);label(item,event.status(),13,event.overdue?red:muted,true,5);
+            if(invoice){label(item,"Pago: "+money(event.paid)+" • Pendente: "+money(event.pending),13,fg,false,5);for(NativeCalendar.Entry e:event.rows)label(item,e.title+" • "+money(e.amount)+" • "+(e.paid()?"Pago":"Pendente")+(e.installment.isEmpty()?"":" • "+e.installment),12,muted,false,3);control(item,"Abrir carteiras e faturas",()->navigate(2),false);}
+            else{label(item,first.category+" • "+first.wallet+(first.recurring?" • Recorrente":"")+(first.installment.isEmpty()?"":" • Parcela "+first.installment)+(first.auto?" • Baixa automática":""),13,muted,false,4);}
+        }
+        if(calendarMonth.atDay(1).toString().equals(identity.optString("month")))control(p,"Abrir lançamentos do mês atual",()->navigate(1),false);
+    }
+    private void chooseCalendarMonth(){
+        if(busy||!available)return;
+        LinearLayout p=column();pad(p,16);NumberPicker year=new NumberPicker(a);year.setMinValue(2000);year.setMaxValue(2100);year.setValue(calendarMonth.getYear());
+        NumberPicker monthPicker=new NumberPicker(a);monthPicker.setMinValue(1);monthPicker.setMaxValue(12);monthPicker.setValue(calendarMonth.getMonthValue());
+        label(p,"Ano",14,fg,true,4);add(p,year,8);label(p,"Mês",14,fg,true,4);add(p,monthPicker,8);
+        detail=new AlertDialog.Builder(a,dialogTheme()).setTitle("Escolher mês e ano").setView(p).setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(d,w)->changeCalendar(java.time.YearMonth.of(year.getValue(),monthPicker.getValue()))).create();detail.show();
+    }
     private void openGoals(){if(!available||busy||editing())return;if(detail!=null){detail.dismiss();detail=null;}goalsOpen=true;goalPage=0;render();}
     private boolean goalQueued(String id){
         for(int i=0;i<outbox.length();i++){JSONObject item=outbox.optJSONObject(i);if(item==null||!"goal".equals(item.optString("kind"))||NativeMutationPolicy.terminal(item.optString("result")))continue;JSONObject x=item.optJSONObject("payload");if(x!=null&&id.equals(x.optString("p_goal")))return true;}return false;
@@ -520,7 +597,7 @@ final class NativeUi {
     }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
-        if(available)control(p,"Caixinhas e metas financeiras",this::openGoals,true);
+        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);}
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
         if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);

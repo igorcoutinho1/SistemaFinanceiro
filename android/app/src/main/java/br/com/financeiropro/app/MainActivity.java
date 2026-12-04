@@ -179,17 +179,18 @@ public final class MainActivity extends Activity {
         if(!network()){showDashboard("Sem internet • última sincronização");return;}
         lastAttempt=System.currentTimeMillis();setBusy(true);if(dashboard!=null)dashboard.setStatus("Sincronizando…");else if(status!=null)status.setText("Sincronizando…");
         JSONObject current=state;
+        String requestedMonth=dashboard==null?null:dashboard.requestedCalendarMonth();
         worker.execute(()->{
             try{
                 // Mutate a private copy, never the UI's current snapshot.
-                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store);
+                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth);
                 post(()->{state=next;connected=true;setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));
                 if(revoked){
                     if(NativeQueue.count(current)>0){
                         JSONObject blocked=current;
-                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("goals");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
+                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("goals");blocked.remove("calendar");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
                         JSONObject protectedState=blocked;
                         post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
                     }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}

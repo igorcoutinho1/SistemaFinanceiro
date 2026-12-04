@@ -68,7 +68,8 @@ final class NativeApi {
         // Persist rotated refresh token before requesting financial data.
         store.write(state);
     }
-    void synchronize(JSONObject state,NativeStore store) throws Exception {
+    void synchronize(JSONObject state,NativeStore store) throws Exception {synchronize(state,store,null);}
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth) throws Exception {
         refreshIfNeeded(state,store);
         String token=state.getString("access"),user=uuid(state.getString("user"));
         // Ask Auth for the actual bearer identity, not merely the cached login response.
@@ -113,6 +114,19 @@ final class NativeApi {
         try{goals=new JSONObject(request("/rest/v1/rpc/android_goal_snapshot",token,new JSONObject().put("p_group",group)));validateGoals(goals,group);}
         catch(HttpFailure ex){if(ex.status!=404)throw ex;}
         if(goals==null)state.remove("goals");else state.put("goals",goals);
+        if(requestedMonth!=null&&!requestedMonth.equals(java.time.YearMonth.from(start).toString())){
+            java.time.YearMonth requested=NativeCalendar.month(requestedMonth);
+            JSONObject calendar=state.optJSONObject("calendar");if(calendar==null)calendar=new JSONObject();
+            JSONArray entries=readCalendar(group,token,requested);
+            if(entries!=null)calendar.put(requestedMonth,new JSONObject().put("group",group).put("loaded",System.currentTimeMillis()).put("rows",entries));
+            else calendar.remove(requestedMonth);
+            while(calendar.length()>3||calendar.toString().getBytes(StandardCharsets.UTF_8).length>2*1024*1024){
+                String oldest=null;long time=Long.MAX_VALUE;
+                java.util.Iterator<String> keys=calendar.keys();while(keys.hasNext()){String k=keys.next();if(k.equals(requestedMonth))continue;long t=calendar.getJSONObject(k).getLong("loaded");if(t<time){time=t;oldest=k;}}
+                if(oldest==null){calendar.remove(requestedMonth);break;}calendar.remove(oldest);
+            }
+            state.put("calendar",calendar);
+        }
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
@@ -123,6 +137,20 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONArray readCalendar(String group,String token,java.time.YearMonth month) throws Exception {
+        JSONArray rows=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();int bytes=0;
+        for(int offset=0;;offset+=200){
+            JSONArray page=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,due_date,type,status,amount,title,category_name,wallet_name,card_id,card_reference_date,recurrence_id,installment_info,auto_debit"
+              +"&financial_group_id=eq."+group+"&due_date=gte."+month.atDay(1)+"&due_date=lt."+month.plusMonths(1).atDay(1)+"&order=due_date.asc,id.asc&limit=200&offset="+offset,token,null));
+            for(int i=0;i<page.length();i++){JSONObject r=page.getJSONObject(i);validateCalendarRow(r,group,month,seen);bytes+=r.toString().getBytes(StandardCharsets.UTF_8).length+1;if(bytes>1024*1024)return null;rows.put(r);}
+            if(page.length()<200)return rows;
+            if(offset>=4800)return null;
+        }
+    }
+    private static void validateCalendarRow(JSONObject row,String group,java.time.YearMonth month,java.util.Set<String> seen) throws Exception {
+        if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||row.optString("id").isEmpty()||!seen.add(row.optString("id"))||!java.time.YearMonth.from(LocalDate.parse(row.getString("due_date"))).equals(month))throw new MembershipFailure();
+        if(new java.math.BigDecimal(row.getString("amount")).signum()<0)throw new java.io.IOException("Invalid calendar amount");
     }
     private JSONArray flushQueue(JSONObject state,String token) throws Exception {
         JSONArray q=NativeQueue.items(state),remaining=new JSONArray();int attempted=0;
@@ -202,7 +230,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0)throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -210,6 +238,15 @@ final class NativeApi {
         JSONObject cards=state.optJSONObject("cards");if(cards!=null)validateCards(cards,group);
         JSONObject invoices=state.optJSONObject("invoices");if(invoices!=null)validateInvoices(invoices,group);
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
+        JSONObject calendar=state.optJSONObject("calendar");
+        if(calendar!=null){
+            if(calendar.length()>3||calendar.toString().getBytes(StandardCharsets.UTF_8).length>2*1024*1024)throw new java.io.IOException("Calendar cache limit");
+            java.util.Iterator<String> keys=calendar.keys();while(keys.hasNext()){String key=keys.next();java.time.YearMonth m=NativeCalendar.month(key);JSONObject c=calendar.getJSONObject(key);
+                if(!NativeIdentity.sameId(group,c.optString("group"))||c.getLong("loaded")<=0)throw new MembershipFailure();
+                JSONArray entries=c.getJSONArray("rows");if(entries.length()>5000)throw new java.io.IOException("Calendar rows limit");java.util.HashSet<String> seen=new java.util.HashSet<>();
+                for(int i=0;i<entries.length();i++)validateCalendarRow(entries.getJSONObject(i),group,m,seen);
+            }
+        }
         if(rows!=null)for(int i=0;i<rows.length();i++)if(!NativeIdentity.sameId(group,rows.getJSONObject(i).optString("financial_group_id")))throw new MembershipFailure();
         for(int i=0;i<q.length();i++)NativeQueue.payload(q.getJSONObject(i),state);
     }
