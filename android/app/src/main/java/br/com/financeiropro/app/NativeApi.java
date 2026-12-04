@@ -140,6 +140,10 @@ final class NativeApi {
                 catch(Exception ex){state.remove("intelligence");}
             }
         }
+        try{state.put("reminder_preferences",readReminderPreferences(token,user,new JSONObject()));}
+        catch(MembershipFailure ex){throw ex;}
+        catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;if(ex.status==404)state.remove("reminder_preferences");}
+        catch(Exception ex){/* Keep the last validated preference snapshot on transient errors. */}
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
@@ -150,6 +154,29 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONObject readReminderPreferences(String token,String user,JSONObject payload) throws Exception {
+        JSONObject response=new JSONObject(request("/rest/v1/rpc/android_reminder_preferences",token,payload));
+        validateReminderPreferences(response,user);
+        return response;
+    }
+    private static void validateReminderPreferences(JSONObject response,String user) throws Exception {
+        if(!NativeIdentity.sameId(user,response.optString("user")))throw new MembershipFailure();
+        JSONObject pref=response.getJSONObject("preferences");
+        for(String k:new String[]{"due5","due3","due0","overdue","invoices"})if(!(pref.get(k) instanceof Boolean))throw new java.io.IOException("Invalid preference");
+        Object hour=pref.get("reminder_hour");if(!(hour instanceof Number)||!hour.toString().matches("([0-9]|1[0-9]|2[0-3])"))throw new java.io.IOException("Invalid hour");
+        if(!(response.get("saved") instanceof Boolean))throw new java.io.IOException("Invalid preference result");
+    }
+    boolean saveReminderPreferences(JSONObject state,NativeStore store,JSONObject payload) throws Exception {
+        refreshIfNeeded(state,store);
+        String token=state.getString("access"),user=uuid(state.getString("user")),group=uuid(state.getString("group"));
+        JSONObject authUser=new JSONObject(request("/auth/v1/user",token,null)),member=membership(token,user);
+        if(!NativeIdentity.sameId(user,authUser.optString("id"))||!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+        JSONObject response=readReminderPreferences(token,user,payload);
+        JSONObject end=membership(token,user);
+        if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
+        state.put("reminder_preferences",response);store.write(state);
+        return response.getBoolean("saved");
     }
     boolean budgetOperation(JSONObject state,NativeStore store,JSONObject payload) throws Exception {
         refreshIfNeeded(state,store);
@@ -329,7 +356,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence"))throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -338,6 +365,7 @@ final class NativeApi {
         JSONObject invoices=state.optJSONObject("invoices");if(invoices!=null)validateInvoices(invoices,group);
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
         JSONObject intelligence=state.optJSONObject("intelligence");if(intelligence!=null)validateIntelligence(intelligence,group);
+        JSONObject preferences=state.optJSONObject("reminder_preferences");if(preferences!=null)validateReminderPreferences(preferences,user);
         JSONObject calendar=state.optJSONObject("calendar");
         if(calendar!=null){
             if(calendar.length()>3||calendar.toString().getBytes(StandardCharsets.UTF_8).length>2*1024*1024)throw new java.io.IOException("Calendar cache limit");

@@ -41,6 +41,7 @@ final class NativeUi {
     interface InvoiceSaver {void save(String kind,JSONObject payload,android.net.Uri receipt,java.util.function.Consumer<String> result);}
     interface BudgetSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final BudgetSaver budgetSaver;
+    private final BudgetSaver reminderSaver;
     interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final GoalSaver goalSaver;private JSONObject goalData;private boolean goalsOpen=false,calendarOpen=false;private java.time.YearMonth calendarMonth=java.time.YearMonth.now(java.time.ZoneId.of("America/Sao_Paulo"));private LocalDate calendarDay=LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));private String calendarKind="all",calendarStatus="all",calendarWallet=null,calendarCategory=null;private int goalPage=0;
     private final InvoiceSaver invoiceSaver;private JSONObject invoiceData;private android.net.Uri selectedReceipt;private TextView receiptLabel;
@@ -65,7 +66,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -132,7 +133,7 @@ final class NativeUi {
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","");
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -748,24 +749,56 @@ final class NativeUi {
         control(alerts,"Testar notificação do Android",()->NativeNotifications.test(a),false);
         CheckBox newVersions=new CheckBox(a);newVersions.setText("Avisar novas versões");newVersions.setTextColor(fg);newVersions.setChecked(alertPrefs.getBoolean("updates_enabled",true));add(alerts,newVersions,4);
         newVersions.setOnCheckedChangeListener((b,on)->{alertPrefs.edit().putBoolean("updates_enabled",on).apply();if(!on)NativeNotifications.cancelUpdate(a);});
+        JSONObject shared=identity==null?null:identity.optJSONObject("reminder_preferences");
+        if(shared!=null){
+            JSONObject pref=shared.optJSONObject("preferences");
+            label(alerts,"Preferências da sua conta • sincronizadas com a web",14,fg,true,5);
+            label(alerts,"Horário: "+String.format(BR,"%02d:00",pref.optInt("reminder_hour"))+" • 5 dias: "+(pref.optBoolean("due5")?"Sim":"Não")+" • 3 dias: "+(pref.optBoolean("due3")?"Sim":"Não"),13,muted,false,4);
+            label(alerts,"No dia: "+(pref.optBoolean("due0")?"Sim":"Não")+" • Dia seguinte: "+(pref.optBoolean("overdue")?"Sim":"Não")+" • Faturas: "+(pref.optBoolean("invoices")?"Sim":"Não"),13,muted,false,6);
+            control(alerts,"Editar preferências web e Android",()->openReminderPreferences(pref),false);
+        }else{
+        label(alerts,"Preferências locais • sincronize após instalar a migração 040.",13,muted,false,5);
         CheckBox today=new CheckBox(a);today.setText("Despesas vencendo hoje");today.setTextColor(fg);today.setChecked(alertPrefs.getBoolean("due_today",true));add(alerts,today,4);
         today.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("due_today",on).apply());
         CheckBox upcoming=new CheckBox(a);upcoming.setText("Despesas próximas do vencimento");upcoming.setTextColor(fg);upcoming.setChecked(alertPrefs.getBoolean("due_upcoming",true));add(alerts,upcoming,4);
         upcoming.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("due_upcoming",on).apply());
         CheckBox invoices=new CheckBox(a);invoices.setText("Faturas de cartão pendentes");invoices.setTextColor(fg);invoices.setChecked(alertPrefs.getBoolean("invoices",true));add(alerts,invoices,4);
         invoices.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("invoices",on).apply());
-        CheckBox income=new CheckBox(a);income.setText("Receitas previstas para hoje");income.setTextColor(fg);income.setChecked(alertPrefs.getBoolean("income",false));add(alerts,income,4);
-        income.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("income",on).apply());
         CheckBox overdue=new CheckBox(a);overdue.setText("Incluir despesas atrasadas");overdue.setTextColor(fg);overdue.setChecked(alertPrefs.getBoolean("overdue",true));add(alerts,overdue,4);
         overdue.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("overdue",on).apply());
         label(alerts,"Antecedência dos lembretes",13,fg,true,4);
         RadioGroup lead=new RadioGroup(a);int[] days={1,3,5};for(int d:days){RadioButton option=new RadioButton(a);option.setId(1700+d);option.setText(d+" dia(s) antes");option.setTextColor(fg);lead.addView(option);}
         lead.check(1700+alertPrefs.getInt("due_days",3));lead.setOnCheckedChangeListener((g,id)->alertPrefs.edit().putInt("due_days",id-1700).apply());add(alerts,lead,4);
+        }
+        CheckBox income=new CheckBox(a);income.setText("Receitas previstas para hoje");income.setTextColor(fg);income.setChecked(alertPrefs.getBoolean("income",false));add(alerts,income,4);
+        income.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("income",on).apply());
+        label(alerts,"Receitas previstas, permissão do Android, avisos de versão e Wi-Fi são configurações deste aparelho.",12,muted,false,6);
         CheckBox wifi=new CheckBox(a);wifi.setText("Baixar APK automaticamente via Wi-Fi não tarifado");wifi.setTextColor(fg);wifi.setChecked(NativeUpdater.autoWifi(a));add(alerts,wifi,4);
         wifi.setOnCheckedChangeListener((b,on)->a.getSharedPreferences("native_updates",Context.MODE_PRIVATE).edit().putBoolean("auto_wifi",on).apply());
         label(alerts,"O Android confirma a instalação. Verificações periódicas podem atrasar.",12,muted,false,8);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
+    }
+    private void openReminderPreferences(JSONObject pref){
+        if(!available||busy||editing()||pref==null)return;
+        ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
+        String[] keys={"due5","due3","due0","overdue","invoices"};
+        String[] names={"5 dias antes","3 dias antes","No dia do vencimento","Um dia após o vencimento","Incluir faturas de cartão"};
+        CheckBox[] checks=new CheckBox[keys.length];
+        for(int i=0;i<keys.length;i++){CheckBox box=new CheckBox(a);box.setText(names[i]);box.setTextColor(fg);box.setChecked(pref.optBoolean(keys[i]));add(form,box,4);checks[i]=box;}
+        String[] hours=new String[24];for(int i=0;i<24;i++)hours[i]=String.format(BR,"%02d:00",i);
+        Spinner hour=entrySelect(form,"Horário preferencial (Brasília)",hours);hour.setSelection(pref.optInt("reminder_hour",8));
+        label(form,"As mudanças também afetam os lembretes da web. E-mail, Telegram e demais preferências não serão modificados.",13,muted,false,8);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Preferências de lembretes").setView(view).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            JSONObject payload;
+            try{JSONObject value=new JSONObject();for(int i=0;i<keys.length;i++)value.put(keys[i],checks[i].isChecked());value.put("reminder_hour",hour.getSelectedItemPosition());
+                payload=new JSONObject().put("p_expected",pref).put("p_value",value);
+            }catch(JSONException ex){return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            reminderSaver.save(payload,result->{if(!dialog.isShowing())return;dialog.dismiss();Toast.makeText(a,result==null?"Preferências sincronizadas.":result,Toast.LENGTH_LONG).show();});
+        });
     }
     private void updateQueueLine(){
         if(queueLine==null)return;

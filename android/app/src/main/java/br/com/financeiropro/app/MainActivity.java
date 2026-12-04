@@ -242,7 +242,7 @@ public final class MainActivity extends Activity {
                 if(revoked){
                     if(NativeQueue.count(current)>0){
                         JSONObject blocked=current;
-                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("goals");blocked.remove("calendar");blocked.remove("intelligence");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
+                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("goals");blocked.remove("calendar");blocked.remove("intelligence");blocked.remove("reminder_preferences");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
                         JSONObject protectedState=blocked;
                         post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
                     }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
@@ -258,7 +258,7 @@ public final class MainActivity extends Activity {
     private void showDashboard(String message){
         if(relockRequired||!unlocked||(!foreground&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))){lockSession();return;}
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -276,6 +276,23 @@ public final class MainActivity extends Activity {
                 store.write(next);
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
+        });
+    }
+    private void saveReminderPreferences(JSONObject payload,java.util.function.Consumer<String> result){
+        if(busy||!unlocked||!deviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())||!network()){
+            result.accept("Conecte-se à internet e valide a sessão para alterar as preferências compartilhadas.");return;
+        }
+        JSONObject current=state;setBusy(true);
+        worker.execute(()->{
+            String error=null;
+            try{
+                JSONObject next=new JSONObject(current.toString());
+                if(!api.saveReminderPreferences(next,store,payload))error="As preferências foram alteradas em outro dispositivo. Confira os valores atualizados antes de salvar novamente.";
+            }catch(NativeApi.HttpFailure ex){error=ex.status==404?"Instale a migração 040 no Supabase.":"Não foi possível confirmar as preferências. Sincronize antes de repetir.";}
+            catch(Exception ex){error="Não foi possível confirmar as preferências. Sincronize antes de repetir.";}
+            JSONObject recovered=current;try{recovered=store.read();}catch(Exception ignored){}
+            final JSONObject latest=recovered;final String msg=error;
+            post(()->{state=latest;setBusy(false);result.accept(msg);if(unlocked){showDashboard(msg==null?"Preferências salvas":"Confira as preferências");if(network())sync();}});
         });
     }
     private void saveBudget(JSONObject payload,java.util.function.Consumer<String> result){

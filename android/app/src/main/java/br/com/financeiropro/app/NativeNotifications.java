@@ -56,29 +56,32 @@ final class NativeNotifications {
     static void due(Context c,JSONObject state){
         // Called under the shared store lock. No names, values or account identifiers in notifications.
         if(!c.getSystemService(KeyguardManager.class).isDeviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())){cancelDue(c);return;}
-        LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        ZonedDateTime now=ZonedDateTime.now(ZoneId.of("America/Sao_Paulo"));LocalDate today=now.toLocalDate();
         if(!today.withDayOfMonth(1).toString().equals(state.optString("month"))){cancelDue(c);return;}
         android.content.SharedPreferences settings=c.getSharedPreferences("native_alert_settings",0);
         if(!settings.getBoolean("due_enabled",true)){cancelDue(c);return;}
         int days=settings.getInt("due_days",3);
         boolean overdue=settings.getBoolean("overdue",true),upcoming=settings.getBoolean("due_upcoming",true),sameDay=settings.getBoolean("due_today",true);
+        JSONObject response=state.optJSONObject("reminder_preferences"),shared=response==null?null:response.optJSONObject("preferences");
+        if(shared!=null&&now.getHour()<shared.optInt("reminder_hour",8)){c.getSystemService(NotificationManager.class).cancel(DUE);return;}
+        boolean invoiceEnabled=shared==null?settings.getBoolean("invoices",true):shared.optBoolean("invoices");
         boolean pending=false,invoice=false,income=false;JSONArray rows=state.optJSONArray("rows");
         if(rows!=null)for(int i=0;i<rows.length();i++){
             JSONObject r=rows.optJSONObject(i);if(r==null||!"pending".equals(r.optString("status")))continue;
             try{
                 LocalDate date=LocalDate.parse(r.getString("due_date"));
                 if("income".equals(r.optString("type"))&&settings.getBoolean("income",false)&&date.equals(today))income=true;
-                if("expense".equals(r.optString("type"))&&NativeReminderPolicy.matches(date,today,days,upcoming,sameDay,overdue)){
-                    if(!r.isNull("card_id")&&!r.isNull("card_reference_date")){if(settings.getBoolean("invoices",true))invoice=true;}
+                if("expense".equals(r.optString("type"))&&matches(date,today,days,upcoming,sameDay,overdue,shared)){
+                    if(!r.isNull("card_id")&&!r.isNull("card_reference_date")){if(invoiceEnabled)invoice=true;}
                     else pending=true;
                 }
             }catch(Exception ignored){}
         }
         JSONObject invoiceData=state.optJSONObject("invoices");
         JSONArray invoiceRows=invoiceData==null||invoiceData.optBoolean("overflow")?null:invoiceData.optJSONArray("rows");
-        if(settings.getBoolean("invoices",true)&&invoiceRows!=null)for(int i=0;i<invoiceRows.length();i++){
+        if(invoiceEnabled&&invoiceRows!=null)for(int i=0;i<invoiceRows.length();i++){
             JSONObject r=invoiceRows.optJSONObject(i);if(r==null||!"pending".equals(r.optString("status")))continue;
-            try{if(NativeReminderPolicy.matches(LocalDate.parse(r.getString("due_date")),today,days,upcoming,sameDay,overdue)){invoice=true;break;}}catch(Exception ignored){}
+            try{if(matches(LocalDate.parse(r.getString("due_date")),today,days,upcoming,sameDay,overdue,shared)){invoice=true;break;}}catch(Exception ignored){}
         }
         String types=(pending?"Despesas; ":"")+(invoice?"Faturas; ":"")+(income?"Receitas previstas; ":"");
         pending=pending||invoice||income;
@@ -87,6 +90,10 @@ final class NativeNotifications {
         if(today.toString().equals(prefs.getString("due_day","")))return;
         if(notify(c,DUE_CHANNEL,DUE,"Financeiro PRO • Vencimentos","Lembretes: "+types+"abra o aplicativo para conferir os dados sincronizados."))
             prefs.edit().putString("due_day",today.toString()).apply();
+    }
+    private static boolean matches(LocalDate date,LocalDate today,int days,boolean upcoming,boolean sameDay,boolean overdue,JSONObject shared){
+        return shared==null?NativeReminderPolicy.matches(date,today,days,upcoming,sameDay,overdue):
+            NativeReminderPolicy.shared(date,today,shared.optBoolean("due5"),shared.optBoolean("due3"),shared.optBoolean("due0"),shared.optBoolean("overdue"));
     }
     static void update(Context c,int code,String name,boolean ready){
         android.content.SharedPreferences prefs=c.getSharedPreferences("native_alerts",0);
