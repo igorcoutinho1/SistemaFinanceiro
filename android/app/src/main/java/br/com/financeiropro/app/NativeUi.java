@@ -130,7 +130,7 @@ final class NativeUi {
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","");
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -151,7 +151,7 @@ final class NativeUi {
         goalsOpen=false;
         if(detail!=null){detail.dismiss();detail=null;}
         View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
-        selected=tab;render();
+        selected=tab;render();if(tab==3&&available&&!busy)sync.run();
     }
     boolean goHome(){if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
@@ -172,6 +172,16 @@ final class NativeUi {
         LinearLayout hero=card(p,color("#1D4ED8"));label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
+        NativePlanning.Result plan=NativePlanning.calculate(rows,calendarToday());
+        LinearLayout planning=card(p,surface);label(planning,"Planejamento financeiro",17,fg,true,8);
+        label(planning,"Despesas atrasadas: "+money(plan.overdue)+" • "+plan.overdueCount,14,red,false,5);
+        label(planning,"Vencem hoje: "+money(plan.dueToday)+" • "+plan.todayCount,14,fg,false,5);
+        label(planning,"Próximos 7 dias: "+money(plan.dueSoon)+" • "+plan.soonCount,14,fg,false,5);
+        label(planning,"Resultado projetado: "+money(plan.projected),16,plan.projected.signum()<0?red:green,true,8);
+        if(plan.projected.signum()<0)label(planning,"As despesas previstas superam as receitas do mês.",13,red,false,8);
+        label(planning,"Compromissos por categoria",14,fg,true,5);
+        for(java.util.Map.Entry<String,BigDecimal> item:plan.committedByCategory.entrySet())label(planning,item.getKey()+" • "+money(item.getValue()),13,muted,false,4);
+        label(planning,"Somente lançamentos confirmados do mês sincronizado; não inclui operações na fila nem vencimentos de outros meses.",12,muted,false,4);
         LinearLayout chart=card(p,surface);label(chart,"Movimentação liquidada",17,fg,true,12);BigDecimal max=s.income.max(s.expense);bar(chart,"Receitas",s.income,max,green);bar(chart,"Despesas",s.expense,max,red);
         LinearLayout recent=card(p,surface);label(recent,"Últimos vencimentos do mês",17,fg,true,8);
         if(rows.isEmpty())label(recent,"Nenhum lançamento neste mês.",14,muted,false,4);
@@ -240,9 +250,62 @@ final class NativeUi {
     private final class EntryAdapter extends BaseAdapter{
         List<NativeFinance.Entry> items=new ArrayList<>();public int getCount(){return items.size();}public Object getItem(int p){return items.get(p);}public long getItemId(int p){return p;}public View getView(int p,View old,android.view.ViewGroup parent){return entryView(items.get(p));}
     }
+    boolean intelligenceRequested(){return available&&selected==3;}
+    private String monthText(String value){try{return java.time.YearMonth.parse(value).format(DateTimeFormatter.ofPattern("MMM yyyy",BR));}catch(Exception e){return value;}}
+    private BigDecimal balance(JSONObject m){return decimal(m,"income").subtract(decimal(m,"expense"));}
+    private void intelligence(LinearLayout p,NativeFinance.Summary s){
+        LinearLayout health=card(p,surface);label(health,"Saúde financeira • mês atual",17,fg,true,8);
+        BigDecimal rate=s.income.signum()==0?null:NativeIntelligence.utilization(s.result(),s.income);
+        label(health,"Taxa de economia: "+(rate==null?"Indisponível (sem receitas recebidas)":rate.toPlainString().replace('.',',')+"%"),15,rate!=null&&rate.signum()<0?red:fg,true,5);
+        label(health,"Resultado: "+money(s.result()),14,s.result().signum()<0?red:green,false,5);
+        label(health,"Resultado projetado: "+money(s.projected()),14,s.projected().signum()<0?red:fg,false,5);
+        if(s.projected().signum()<0)label(health,"Atenção: projeção negativa caso todas as pendências sejam liquidadas.",13,red,false,8);
+        JSONObject intel=identity==null?null:identity.optJSONObject("intelligence");
+        control(health,"Atualizar inteligência financeira",sync,false);
+        if(intel==null||!month.equals(intel.optString("month"))){label(health,"Histórico, orçamentos e análise familiar ainda não consultados. Conecte-se e sincronize.",13,muted,false,8);return;}
+        label(health,"Histórico consultado: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(intel.optLong("loaded"))),12,muted,false,8);
+        JSONArray series=intel.optJSONArray("series");
+        LinearLayout history=card(p,surface);label(history,"Evolução financeira • 12 meses",17,fg,true,8);
+        BigDecimal max=BigDecimal.ONE,cumulative=BigDecimal.ZERO,yearIncome=BigDecimal.ZERO,yearExpense=BigDecimal.ZERO;int coverage=0;
+        for(int i=0;i<12;i++){JSONObject m=series.optJSONObject(i);max=max.max(decimal(m,"income")).max(decimal(m,"expense"));yearIncome=yearIncome.add(decimal(m,"income"));yearExpense=yearExpense.add(decimal(m,"expense"));if(m.optInt("paid_count")>0)coverage++;}
+        label(history,"Receitas: "+money(yearIncome)+" • Despesas: "+money(yearExpense),13,fg,false,5);
+        label(history,coverage+"/12 meses com lançamentos liquidados. O mês atual ainda está em andamento.",12,muted,false,8);
+        for(int i=0;i<12;i++){JSONObject m=series.optJSONObject(i);cumulative=cumulative.add(balance(m));label(history,monthText(m.optString("month")),14,fg,true,5);
+            if(m.optInt("count")==0){label(history,"Sem lançamentos registrados",12,muted,false,7);continue;}
+            bar(history,"Receitas",decimal(m,"income"),max,green);bar(history,"Despesas",decimal(m,"expense"),max,red);
+            label(history,"Resultado acumulado no período: "+money(cumulative),12,muted,false,7);}
+        label(history,"Resultado acumulado não equivale a patrimônio líquido nem saldo bancário.",12,muted,false,8);
+        LinearLayout forecast=card(p,surface);label(forecast,"Projeções • próximos 3 meses",17,fg,true,8);
+        for(int i=12;i<15;i++){JSONObject m=series.optJSONObject(i);label(forecast,monthText(m.optString("month")),14,fg,true,5);
+            if(m.optInt("count")==0){label(forecast,"Sem lançamentos previstos registrados",12,muted,false,8);continue;}
+            BigDecimal projected=balance(m).add(decimal(m,"pending_income")).subtract(decimal(m,"pending_expense"));
+            label(forecast,"A receber: "+money(decimal(m,"pending_income"))+" • A pagar: "+money(decimal(m,"pending_expense")),13,muted,false,4);
+            label(forecast,"Resultado previsto: "+money(projected),14,projected.signum()<0?red:green,true,8);}
+        label(forecast,"Somente lançamentos registrados. Não é uma previsão garantida de saldo.",12,muted,false,5);
+        LinearLayout budget=card(p,surface);label(budget,"Orçamentos por categoria",17,fg,true,8);
+        Map<String,BigDecimal> spent=new HashMap<>();for(NativeFinance.Entry e:rows)if(e.expense()&&e.paid())spent.merge(NativeIntelligence.categoryKey(e.category),e.amount,BigDecimal::add);
+        JSONArray budgets=intel.optJSONArray("budgets");
+        if(!intel.optBoolean("budgets_available"))label(budget,"Orçamentos indisponíveis nesta consulta.",13,muted,false,8);
+        else if(budgets.length()==0)label(budget,"Nenhum orçamento cadastrado.",13,muted,false,8);
+        else for(int i=0;i<budgets.length();i++){JSONObject b=budgets.optJSONObject(i);String name=b.optString("category_name");BigDecimal limit=decimal(b,"monthly_limit"),paid=spent.getOrDefault(NativeIntelligence.categoryKey(name),BigDecimal.ZERO);
+            BigDecimal used=NativeIntelligence.utilization(paid,limit);label(budget,name+" • "+used.toPlainString().replace('.',',')+"%",14,fg,true,4);
+            bar(budget,"Pago / limite "+money(limit),paid,limit,paid.compareTo(limit)>0?red:blue);
+            label(budget,(paid.compareTo(limit)>0?"Excedido: ":"Restante: ")+money(limit.subtract(paid).abs()),13,paid.compareTo(limit)>0?red:muted,false,8);}
+        label(budget,"Limites atuais da família. Cadastro e edição pela web nesta etapa.",12,muted,false,8);
+        LinearLayout family=card(p,surface);label(family,"Comparativo familiar • mês atual",17,fg,true,8);
+        JSONArray people=intel.optJSONArray("family");
+        if(!intel.optBoolean("family_available"))label(family,"Análise familiar indisponível nesta consulta.",13,muted,false,8);
+        else if(people.length()==0)label(family,"Nenhum integrante ou lançamento encontrado.",13,muted,false,8);
+        else for(int i=0;i<people.length();i++){JSONObject f=people.optJSONObject(i);BigDecimal income=decimal(f,"paid_income"),expense=decimal(f,"paid_expense");
+            label(family,f.optString("label","Integrante")+(identity.optString("user").equals(f.optString("author_id"))?" (você)":""),15,fg,true,5);
+            label(family,"Recebido: "+money(income)+" • Pago: "+money(expense),13,fg,false,4);
+            label(family,"A receber: "+money(decimal(f,"pending_income"))+" • A pagar: "+money(decimal(f,"pending_expense")),13,muted,false,4);
+            label(family,"Resultado: "+money(income.subtract(expense))+" • "+f.optLong("count")+" lançamento(s)",13,muted,false,8);}
+        label(family,"Distribuição por autor do lançamento; não representa necessariamente quem consumiu ou pagou.",12,muted,false,5);
+    }
     private void analysis(LinearLayout p){
         label(p,"Análises",23,fg,true,5);label(p,"Despesas pagas e movimentação por carteira",14,muted,false,14);
-        NativeFinance.Summary s=NativeFinance.summarize(rows);LinearLayout c=card(p,surface);label(c,"Despesas pagas por categoria",17,fg,true,10);
+        NativeFinance.Summary s=NativeFinance.summarize(rows);intelligence(p,s);LinearLayout c=card(p,surface);label(c,"Despesas pagas por categoria",17,fg,true,10);
         List<Map.Entry<String,BigDecimal>> categories=new ArrayList<>(NativeFinance.categories(rows).entrySet());categories.sort((x,y)->y.getValue().compareTo(x.getValue()));
         if(categories.isEmpty())label(c,"Sem despesas pagas no período.",14,muted,false,0);for(Map.Entry<String,BigDecimal> e:categories)bar(c,e.getKey(),e.getValue(),s.expense,red);
         label(p,"Movimentação por carteira",18,fg,true,8);
@@ -604,6 +667,20 @@ final class NativeUi {
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
         LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Compras no cartão, pagamentos de faturas e caixinhas também usam a fila protegida. Recorrências ainda serão incorporadas.",14,muted,false,0);
+        LinearLayout alerts=card(p,surface);label(alerts,"Notificações e atualizações",17,fg,true,8);
+        label(alerts,"Alertas nativos, sem nomes nem valores. As despesas usam a última cópia válida do mês.",13,muted,false,8);
+        control(alerts,NativeNotifications.enabled(a)?"Configurar notificações do Android":"Permitir notificações",()->NativeNotifications.settings(a),true);
+        android.content.SharedPreferences alertPrefs=a.getSharedPreferences("native_alert_settings",Context.MODE_PRIVATE);
+        CheckBox dueEnabled=new CheckBox(a);dueEnabled.setText("Lembretes de despesas");dueEnabled.setTextColor(fg);dueEnabled.setChecked(alertPrefs.getBoolean("due_enabled",true));add(alerts,dueEnabled,4);
+        dueEnabled.setOnCheckedChangeListener((b,on)->{alertPrefs.edit().putBoolean("due_enabled",on).apply();if(!on)NativeNotifications.cancelDue(a);});
+        CheckBox overdue=new CheckBox(a);overdue.setText("Incluir despesas atrasadas");overdue.setTextColor(fg);overdue.setChecked(alertPrefs.getBoolean("overdue",true));add(alerts,overdue,4);
+        overdue.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("overdue",on).apply());
+        label(alerts,"Antecedência dos lembretes",13,fg,true,4);
+        RadioGroup lead=new RadioGroup(a);int[] days={1,3,5};for(int d:days){RadioButton option=new RadioButton(a);option.setId(1700+d);option.setText(d+" dia(s) antes");option.setTextColor(fg);lead.addView(option);}
+        lead.check(1700+alertPrefs.getInt("due_days",3));lead.setOnCheckedChangeListener((g,id)->alertPrefs.edit().putInt("due_days",id-1700).apply());add(alerts,lead,4);
+        CheckBox wifi=new CheckBox(a);wifi.setText("Baixar APK automaticamente via Wi-Fi não tarifado");wifi.setTextColor(fg);wifi.setChecked(NativeUpdater.autoWifi(a));add(alerts,wifi,4);
+        wifi.setOnCheckedChangeListener((b,on)->a.getSharedPreferences("native_updates",Context.MODE_PRIVATE).edit().putBoolean("auto_wifi",on).apply());
+        label(alerts,"O Android confirma a instalação. Verificações periódicas podem atrasar.",12,muted,false,8);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
     }

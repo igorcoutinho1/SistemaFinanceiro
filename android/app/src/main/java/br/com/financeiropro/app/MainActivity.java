@@ -42,8 +42,8 @@ public final class MainActivity extends Activity {
         if(!foreground)return;
         boolean now=network();
         if(unlocked&&state!=null){
-            if(!deviceSecure()){if(dashboard!=null)dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");handler.postDelayed(this,5000);return;}
-            if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&dashboard!=null)dashboard.hideData("Acesso offline expirado. Conecte-se para validar sua família.");
+            if(!deviceSecure()){NativeNotifications.cancelDue(MainActivity.this);if(dashboard!=null)dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");handler.postDelayed(this,5000);return;}
+            if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){NativeNotifications.cancelDue(MainActivity.this);if(dashboard!=null)dashboard.hideData("Acesso offline expirado. Conecte-se para validar sua família.");}
         }
         if(unlocked&&state!=null&&!busy&&(dashboard==null||!dashboard.editing())){
             if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&!now)showDashboard("Acesso offline expirado. Conecte-se para validar sua família.");
@@ -57,10 +57,18 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store=new NativeStore(this);
+        NativeNotifications.schedule(this);
+        worker.execute(()->NativeUpdater.cleanupInstalled(this));
         updater=new NativeUpdater(this,this::network,()->foreground&&!busy&&(dashboard==null||!dashboard.editing()));
         if(store.exists())showLocked();else showLogin("");
     }
     @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==1700&&unlocked&&state!=null)worker.execute(()->{
+            synchronized(NativeStore.LOCK){try{NativeNotifications.due(this,store.read());}catch(Exception ignored){}}
+        });
+    }
     @Override protected void onPause(){setPasswordVisible(false);foreground=false;handler.removeCallbacks(tick);super.onPause();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);worker.shutdown();if(updater!=null)updater.close();super.onDestroy();}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -180,17 +188,18 @@ public final class MainActivity extends Activity {
         lastAttempt=System.currentTimeMillis();setBusy(true);if(dashboard!=null)dashboard.setStatus("Sincronizando…");else if(status!=null)status.setText("Sincronizando…");
         JSONObject current=state;
         String requestedMonth=dashboard==null?null:dashboard.requestedCalendarMonth();
+        boolean intelligenceRequested=dashboard!=null&&dashboard.intelligenceRequested();
         worker.execute(()->{
             try{
                 // Mutate a private copy, never the UI's current snapshot.
-                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth);
+                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested);
                 post(()->{state=next;connected=true;setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));
                 if(revoked){
                     if(NativeQueue.count(current)>0){
                         JSONObject blocked=current;
-                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("goals");blocked.remove("calendar");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
+                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("goals");blocked.remove("calendar");blocked.remove("intelligence");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
                         JSONObject protectedState=blocked;
                         post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
                     }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}

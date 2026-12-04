@@ -69,7 +69,8 @@ final class NativeApi {
         store.write(state);
     }
     void synchronize(JSONObject state,NativeStore store) throws Exception {synchronize(state,store,null);}
-    void synchronize(JSONObject state,NativeStore store,String requestedMonth) throws Exception {
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth) throws Exception {synchronize(state,store,requestedMonth,false);}
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested) throws Exception {
         refreshIfNeeded(state,store);
         String token=state.getString("access"),user=uuid(state.getString("user"));
         // Ask Auth for the actual bearer identity, not merely the cached login response.
@@ -127,6 +128,18 @@ final class NativeApi {
             }
             state.put("calendar",calendar);
         }
+        JSONObject cachedIntelligence=state.optJSONObject("intelligence");
+        if(cachedIntelligence!=null&&!start.toString().equals(cachedIntelligence.optString("month")))state.remove("intelligence");
+        if(intelligenceRequested){
+            JSONObject old=state.optJSONObject("intelligence");
+            long age=old==null?Long.MAX_VALUE:System.currentTimeMillis()-old.optLong("loaded");
+            if(old==null||age<0||age>=5*60*1000L||!start.toString().equals(old.optString("month"))){
+                try{state.put("intelligence",readIntelligence(group,token,start));}
+                catch(MembershipFailure ex){throw ex;}
+                catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;state.remove("intelligence");}
+                catch(Exception ex){state.remove("intelligence");}
+            }
+        }
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
@@ -137,6 +150,59 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONObject readIntelligence(String group,String token,LocalDate start) throws Exception {
+        java.time.YearMonth current=java.time.YearMonth.from(start);
+        java.util.Map<java.time.YearMonth,NativeIntelligence.Month> months=NativeIntelligence.months(current);
+        java.util.HashSet<String> ids=new java.util.HashSet<>();
+        for(int offset=0;;offset+=200){
+            JSONArray page=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,due_date,type,status,amount"
+                +"&financial_group_id=eq."+group+"&due_date=gte."+current.minusMonths(11).atDay(1)+"&due_date=lt."+current.plusMonths(4).atDay(1)
+                +"&order=due_date.asc,id.asc&limit=200&offset="+offset,token,null));
+            for(int i=0;i<page.length();i++){
+                JSONObject r=page.getJSONObject(i);
+                if(!NativeIdentity.sameId(group,r.optString("financial_group_id"))||!ids.add(r.getString("id")))throw new MembershipFailure();
+                NativeIntelligence.Month month=months.get(java.time.YearMonth.from(LocalDate.parse(r.getString("due_date"))));
+                if(month==null)throw new java.io.IOException("Unexpected month");
+                month.add(r.getString("type"),r.getString("status"),new java.math.BigDecimal(r.getString("amount")));
+            }
+            if(page.length()<200)break;
+            if(offset>=19800)throw new java.io.IOException("Intelligence limit");
+        }
+        JSONArray series=new JSONArray();
+        for(NativeIntelligence.Month m:months.values())series.put(new JSONObject().put("month",m.month.toString()).put("income",m.income.toPlainString()).put("expense",m.expense.toPlainString())
+            .put("pending_income",m.pendingIncome.toPlainString()).put("pending_expense",m.pendingExpense.toPlainString()).put("count",m.count).put("paid_count",m.paidCount));
+        JSONArray budgets=new JSONArray();
+        boolean budgetsAvailable=true;
+        try{
+            java.util.Set<String> budgetIds=new java.util.HashSet<>();
+            for(int offset=0;;offset+=200){
+                JSONArray page=new JSONArray(request("/rest/v1/category_budgets?select=id,financial_group_id,category_name,monthly_limit&financial_group_id=eq."+group+"&order=id.asc&limit=200&offset="+offset,token,null));
+                for(int i=0;i<page.length();i++){
+                    JSONObject b=page.getJSONObject(i);if(!NativeIdentity.sameId(group,b.optString("financial_group_id"))||!budgetIds.add(b.getString("id")))throw new MembershipFailure();budgets.put(b);
+                }
+                if(page.length()<200)break;
+                if(offset>=800)throw new java.io.IOException("Budget limit");
+            }
+        }catch(MembershipFailure ex){throw ex;}catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;budgetsAvailable=false;budgets=new JSONArray();}
+        JSONArray family=new JSONArray();boolean familyAvailable=true;
+        try{family=new JSONArray(request("/rest/v1/rpc/phase26_summary",token,new JSONObject().put("p_group",group).put("p_from",start.toString()).put("p_before",start.plusMonths(1).toString())));}
+        catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;familyAvailable=false;}
+        JSONObject snapshot=new JSONObject().put("group",group).put("month",start.toString()).put("loaded",System.currentTimeMillis()).put("series",series).put("budgets",budgets).put("budgets_available",budgetsAvailable).put("family",family).put("family_available",familyAvailable);
+        validateIntelligence(snapshot,group);
+        return snapshot;
+    }
+    private static void validateIntelligence(JSONObject value,String group) throws Exception {
+        if(!NativeIdentity.sameId(group,value.optString("group")))throw new MembershipFailure();
+        if(value.getLong("loaded")<=0||value.toString().getBytes(StandardCharsets.UTF_8).length>512*1024)throw new java.io.IOException("Intelligence size");
+        java.time.YearMonth current=java.time.YearMonth.from(LocalDate.parse(value.getString("month")));
+        JSONArray series=value.getJSONArray("series"),budgets=value.getJSONArray("budgets"),family=value.getJSONArray("family");
+        if(series.length()!=15||budgets.length()>1000||family.length()>1000)throw new java.io.IOException("Intelligence rows");
+        for(int i=0;i<15;i++){JSONObject m=series.getJSONObject(i);if(!current.plusMonths(i-11).toString().equals(m.getString("month"))||m.getInt("count")<0||m.getInt("paid_count")<0||m.getInt("paid_count")>m.getInt("count"))throw new java.io.IOException("Intelligence month");
+            for(String key:new String[]{"income","expense","pending_income","pending_expense"})if(new java.math.BigDecimal(m.getString(key)).signum()<0)throw new java.io.IOException("Intelligence amount");}
+        for(int i=0;i<budgets.length();i++){JSONObject b=budgets.getJSONObject(i);if(!NativeIdentity.sameId(group,b.optString("financial_group_id")))throw new MembershipFailure();if(b.getString("category_name").trim().isEmpty()||new java.math.BigDecimal(b.getString("monthly_limit")).signum()<=0)throw new java.io.IOException("Budget amount");}
+        for(int i=0;i<family.length();i++){JSONObject f=family.getJSONObject(i);if(!f.isNull("author_id")&&!NativeIdentity.validId(f.getString("author_id")))throw new java.io.IOException("Family author");if(f.getLong("count")<0)throw new java.io.IOException("Family count");
+            for(String key:new String[]{"paid_income","paid_expense","pending_income","pending_expense"})if(new java.math.BigDecimal(f.getString(key)).signum()<0)throw new java.io.IOException("Family amount");}
     }
     private JSONArray readCalendar(String group,String token,java.time.YearMonth month) throws Exception {
         JSONArray rows=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();int bytes=0;
@@ -230,7 +296,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar"))throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -238,6 +304,7 @@ final class NativeApi {
         JSONObject cards=state.optJSONObject("cards");if(cards!=null)validateCards(cards,group);
         JSONObject invoices=state.optJSONObject("invoices");if(invoices!=null)validateInvoices(invoices,group);
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
+        JSONObject intelligence=state.optJSONObject("intelligence");if(intelligence!=null)validateIntelligence(intelligence,group);
         JSONObject calendar=state.optJSONObject("calendar");
         if(calendar!=null){
             if(calendar.length()>3||calendar.toString().getBytes(StandardCharsets.UTF_8).length>2*1024*1024)throw new java.io.IOException("Calendar cache limit");

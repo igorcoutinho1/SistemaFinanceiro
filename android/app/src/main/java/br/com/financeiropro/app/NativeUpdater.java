@@ -3,6 +3,9 @@ package br.com.financeiropro.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -26,6 +29,7 @@ final class NativeUpdater {
     private static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=100";
     private static final String DOWNLOAD="https://github.com/"+REPO+"/releases/download/";
     private static final long MAX_APK=100L*1024*1024, DAY=24L*60*60*1000;
+    private static final Object APK_LOCK=new Object();
     private final Activity a;
     private final BooleanSupplier network,canShow;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -56,7 +60,8 @@ final class NativeUpdater {
         if(manual)dialog=new AlertDialog.Builder(a).setTitle("Verificando atualizações").setMessage("Consultando o canal oficial do Financeiro PRO…").setCancelable(false).show();
         worker.execute(()->{
             try{
-                Release r=latest();
+                Release r=latest(a);
+                if(r!=null)NativeNotifications.update(a,r.code,r.name,false);else NativeNotifications.cancelUpdate(a);
                 post(()->{working=false;if(showing())dialog.dismiss();if(!canShow.getAsBoolean())return;
                     if(r==null){if(manual)message("Aplicativo atualizado","Nenhuma versão mais recente está disponível no canal beta.");return;}
                     dialog=new AlertDialog.Builder(a).setTitle("Atualização disponível").setMessage("Versão "+r.name+"\nTamanho: "+String.format(Locale.US,"%.1f MB",r.size/1048576.0)+"\n\nO APK será verificado antes da instalação. Seus dados locais são preservados quando a assinatura é compatível.")
@@ -65,7 +70,42 @@ final class NativeUpdater {
             }catch(Exception e){post(()->{working=false;if(showing())dialog.dismiss();if(manual)message("Atualização indisponível","Não foi possível consultar ou validar o canal de atualização. Tente novamente mais tarde.");});}
         });
     }
-    private Release latest() throws Exception {
+    static boolean autoWifi(Context c){
+        return c.getSharedPreferences("native_updates",0).getBoolean("auto_wifi",false);
+    }
+    private static boolean wifi(Context c){
+        ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities n=cm.getNetworkCapabilities(cm.getActiveNetwork());
+        return n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+    }
+    static void checkInBackground(Context c) throws Exception {
+        Release r=latest(c);
+        if(r==null){NativeNotifications.cancelUpdate(c);return;}
+        NativeNotifications.update(c,r.code,r.name,false);
+        if(autoWifi(c)&&wifi(c)&&!Thread.currentThread().isInterrupted()){
+            obtain(c,r,true);
+            NativeNotifications.update(c,r.code,r.name,true);
+        }
+    }
+    static void cleanupInstalled(Context c){
+        synchronized(APK_LOCK){
+            android.content.SharedPreferences prefs=c.getSharedPreferences("native_updates",0);
+            if(prefs.getInt("cleanup_version",-1)==BuildConfig.VERSION_CODE)return;
+            File dir=new File(c.getCacheDir(),"updates");
+            File[] files=dir.listFiles();
+            boolean ok=true;
+            if(files!=null)for(File f:files){
+                String n=f.getName();
+                if(n.equals("update.apk")||n.equals("update.part")||n.matches("update-[0-9]+[.](apk|part)")){
+                    int version=-1;
+                    if(n.startsWith("update-"))try{version=Integer.parseInt(n.substring(7,n.indexOf('.')));}catch(NumberFormatException ignored){}
+                    if(version<=BuildConfig.VERSION_CODE||n.endsWith(".part"))ok&=f.delete()||!f.exists();
+                }
+            }
+            if(ok)prefs.edit().putInt("cleanup_version",BuildConfig.VERSION_CODE).apply();
+        }
+    }
+    private static Release latest(Context context) throws Exception {
         JSONArray releases=new JSONArray(read(API,8*1024*1024));int best=BuildConfig.VERSION_CODE;JSONObject selected=null;
         for(int i=0;i<releases.length();i++){
             JSONObject r=releases.getJSONObject(i);String tag=r.optString("tag_name");
@@ -79,7 +119,7 @@ final class NativeUpdater {
         if(apk==null||meta==null||!apk.optString("browser_download_url").equals(prefix+"Financeiro-PRO-android-"+best+".apk")||!meta.optString("browser_download_url").equals(prefix+"update.json"))throw new IOException("Invalid assets");
         JSONObject info=new JSONObject(read(prefix+"update.json",16384));
         String name=info.getString("versionName"),hash=info.getString("sha256");long size=info.getLong("size");
-        if(info.getInt("versionCode")!=best||!a.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||size!=apk.getLong("size"))throw new IOException("Invalid manifest");
+        if(info.getInt("versionCode")!=best||!context.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||size!=apk.getLong("size"))throw new IOException("Invalid manifest");
         return new Release(best,name,hash,size);
     }
     private static boolean allowed(URL u){
@@ -87,7 +127,7 @@ final class NativeUpdater {
         return "https".equals(u.getProtocol())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&
             (host.equals("api.github.com")||host.equals("github.com")||host.equals("release-assets.githubusercontent.com")||host.equals("objects.githubusercontent.com")||host.equals("github-releases.githubusercontent.com"));
     }
-    private HttpsURLConnection open(String value) throws Exception {
+    private static HttpsURLConnection open(String value) throws Exception {
         URL url=new URL(value);
         for(int i=0;i<6;i++){
             if(!allowed(url))throw new IOException("Untrusted host");
@@ -98,7 +138,7 @@ final class NativeUpdater {
         }
         throw new IOException("Redirect limit");
     }
-    private String read(String url,int limit) throws Exception {
+    private static String read(String url,int limit) throws Exception {
         HttpsURLConnection c=open(url);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>limit)throw new IOException("Response limit");out.write(b,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);
         }finally{c.disconnect();}
@@ -107,19 +147,41 @@ final class NativeUpdater {
         if(working||!alive())return;
         working=true;dialog=new AlertDialog.Builder(a).setTitle("Baixando atualização").setMessage("Aguarde a verificação do APK…").setCancelable(false).show();
         worker.execute(()->{
-            File dir=new File(a.getCacheDir(),"updates"),file=new File(dir,"update.apk"),part=new File(dir,"update.part");
             try{
-                if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cache unavailable");
-                if(file.exists()&&!file.delete())throw new IOException("Cache unavailable");
-                HttpsURLConnection c=open(r.url());
-                try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(part)){
-                    byte[] b=new byte[65536];long total=0;int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");total+=n;if(total>r.size||total>MAX_APK)throw new IOException("Size limit");out.write(b,0,n);}if(total!=r.size)throw new IOException("Incomplete APK");out.getFD().sync();
-                }finally{c.disconnect();}
-                if(!part.renameTo(file))throw new IOException("Cache unavailable");
-                verify(file,r);
+                File file=obtain(a,r,false);
                 post(()->{working=false;if(showing())dialog.dismiss();ready=file;readyRelease=r;if(canShow.getAsBoolean())confirmInstall();});
-            }catch(Exception e){part.delete();file.delete();post(()->{working=false;if(showing())dialog.dismiss();message("Atualização não instalada",e instanceof SignatureMismatch?"A assinatura não corresponde à versão instalada. Use somente o APK oficial com assinatura permanente.":"O download ou a verificação do APK falhou. Nenhuma atualização foi instalada.");});}
+            }catch(Exception e){post(()->{working=false;if(showing())dialog.dismiss();message("Atualização não instalada",e instanceof SignatureMismatch?"A assinatura não corresponde à versão instalada. Use somente o APK oficial com assinatura permanente.":"O download ou a verificação do APK falhou. Nenhuma atualização foi instalada.");});}
         });
+    }
+    private static File obtain(Context c,Release r,boolean automatic) throws Exception {
+        synchronized(APK_LOCK){
+            File dir=new File(c.getCacheDir(),"updates"),file=new File(dir,"update-"+r.code+".apk"),part=new File(dir,"update-"+r.code+".part");
+            if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cache unavailable");
+            if(file.exists()){
+                try{verify(c,file,r);return file;}catch(Exception invalid){if(!file.delete())throw new IOException("Cache unavailable");}
+            }
+            if(part.exists()&&!part.delete())throw new IOException("Cache unavailable");
+            if(automatic&&(!autoWifi(c)||!wifi(c)))throw new IOException("Wi-Fi unavailable");
+            try{
+                HttpsURLConnection conn=open(r.url());
+                try(InputStream in=conn.getInputStream();FileOutputStream out=new FileOutputStream(part)){
+                    byte[] b=new byte[65536];long total=0;int n;
+                    while((n=in.read(b))!=-1){
+                        if(Thread.currentThread().isInterrupted()||(automatic&&(!autoWifi(c)||!wifi(c))))throw new IOException("Cancelled");
+                        total+=n;if(total>r.size||total>MAX_APK)throw new IOException("Size limit");out.write(b,0,n);
+                    }
+                    if(total!=r.size)throw new IOException("Incomplete APK");out.getFD().sync();
+                }finally{conn.disconnect();}
+                if(!part.renameTo(file))throw new IOException("Cache unavailable");
+                verify(c,file,r);
+                // Keep only the newest verified APK and the active download, never user files.
+                File[] oldFiles=dir.listFiles();
+                if(oldFiles!=null)for(File f:oldFiles)if(!f.equals(file)&&f.getName().matches("update-[0-9]+[.](apk|part)")){
+                    try{int version=Integer.parseInt(f.getName().substring(7,f.getName().indexOf('.')));if(version<r.code)f.delete();}catch(NumberFormatException ignored){}
+                }
+                return file;
+            }catch(Exception e){part.delete();file.delete();throw e;}
+        }
     }
     private static final class SignatureMismatch extends Exception {}
     private static Set<String> certs(PackageInfo info) throws Exception {
@@ -129,13 +191,13 @@ final class NativeUpdater {
     }
     private static String hex(byte[] bytes){StringBuilder b=new StringBuilder();for(byte v:bytes)b.append(String.format(Locale.ROOT,"%02x",v&255));return b.toString();}
     @SuppressWarnings("deprecation")
-    private void verify(File file,Release r) throws Exception {
+    private static void verify(Context context,File file,Release r) throws Exception {
         if(!file.isFile()||file.length()!=r.size)throw new IOException("Invalid size");
         MessageDigest digest=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(file)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)digest.update(b,0,n);}
         if(!hex(digest.digest()).equals(r.hash))throw new IOException("Invalid digest");
-        PackageManager pm=a.getPackageManager();int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
-        PackageInfo archive=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags),installed=pm.getPackageInfo(a.getPackageName(),flags);
-        if(archive==null||!a.getPackageName().equals(archive.packageName)||!r.name.equals(archive.versionName))throw new IOException("Invalid package");
+        PackageManager pm=context.getPackageManager();int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
+        PackageInfo archive=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags),installed=pm.getPackageInfo(context.getPackageName(),flags);
+        if(archive==null||!context.getPackageName().equals(archive.packageName)||!r.name.equals(archive.versionName))throw new IOException("Invalid package");
         long code=Build.VERSION.SDK_INT>=28?archive.getLongVersionCode():archive.versionCode;
         if(code!=r.code||code<=BuildConfig.VERSION_CODE)throw new IOException("Invalid version");
         if(!certs(archive).equals(certs(installed)))throw new SignatureMismatch();
@@ -155,7 +217,7 @@ final class NativeUpdater {
     private void install(){
         if(working||ready==null||readyRelease==null)return;
         File file=ready;Release r=readyRelease;working=true;
-        worker.execute(()->{try{verify(file,r);post(()->{working=false;if(!canShow.getAsBoolean())return;try{
+        worker.execute(()->{try{synchronized(APK_LOCK){verify(a,file,r);}post(()->{working=false;if(!canShow.getAsBoolean())return;try{
             Uri uri=FileProvider.getUriForFile(a,a.getPackageName()+".updates",file);
             Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             a.startActivity(intent);
