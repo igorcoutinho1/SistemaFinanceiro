@@ -62,6 +62,9 @@ jobs:
           java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativePlanningTest
           javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeIntelligence.java android/tests/NativeIntelligenceTest.java
           java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeIntelligenceTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeAccessPolicy.java android/tests/NativeAccessPolicyTest.java android/app/src/main/java/br/com/financeiropro/app/NativeReminderPolicy.java android/tests/NativeReminderPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeAccessPolicyTest
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeReminderPolicyTest
       - name: Preparar assinatura permanente
         id: signing
         env:
@@ -99,15 +102,15 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.7.3-beta.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.7.3-beta.apk > dist/assinatura.txt
-          (cd dist && sha256sum Financeiro-PRO-1.7.3-beta.apk > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.7.3-beta.apk > dist/apk-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-1.8.0-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-1.8.0-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-1.8.0-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-1.8.0-beta.apk > dist/apk-info.txt
           grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
-          grep -F "versionName='1.7.3-beta'" dist/apk-info.txt
-          grep -F "versionCode='20'" dist/apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.7.3-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F "versionName='1.8.0-beta'" dist/apk-info.txt
+          grep -F "versionCode='21'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-1.8.0-beta.apk AndroidManifest.xml > dist/manifest-info.txt
           grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
           if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
           grep -F 'android.permission.INTERNET' dist/manifest-info.txt
@@ -120,14 +123,14 @@ jobs:
           set -eu
           mkdir -p previous-release
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
-            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-19/Financeiro-PRO-android-19.apk -o previous-release/previous.apk
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-20/Financeiro-PRO-android-20.apk -o previous-release/previous.apk
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
-            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-19/update.json -o previous-release/update.json
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-20/update.json -o previous-release/update.json
           python3 - <<'PY'
           import hashlib,json,pathlib
           p=pathlib.Path('previous-release/previous.apk')
           m=json.loads(pathlib.Path('previous-release/update.json').read_text())
-          assert m['versionCode']==19 and m['versionName']=='1.7.2-beta'
+          assert m['versionCode']==20 and m['versionName']=='1.7.3-beta'
           assert m['packageName']=='br.com.financeiropro.app.nativebeta'
           assert m['size']==p.stat().st_size
           assert m['sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
@@ -137,7 +140,7 @@ jobs:
           grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' dist/assinatura.txt | sort > previous-release/new.sha
           test -s previous-release/old.sha
           cmp previous-release/old.sha previous-release/new.sha
-          echo '### Certificado idêntico ao APK oficial 1.7.2' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Certificado idêntico ao APK oficial 1.7.3' >> "$GITHUB_STEP_SUMMARY"
       - name: Habilitar aceleracao KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -172,7 +175,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Financeiro-PRO-Android-Nativo-Beta
-          path: dist/Financeiro-PRO-1.7.3-beta.apk
+          path: dist/Financeiro-PRO-1.8.0-beta.apk
           if-no-files-found: error
           retention-days: 30
       - name: Relatorios tecnicos separados
@@ -188,11 +191,11 @@ jobs:
         if: steps.signing.outputs.signed == 'true'
         run: |
           mkdir -p update-dist
-          cp dist/Financeiro-PRO-1.7.3-beta.apk update-dist/Financeiro-PRO-android-20.apk
+          cp dist/Financeiro-PRO-1.8.0-beta.apk update-dist/Financeiro-PRO-android-21.apk
           python3 - <<'PY'
           import hashlib,json,pathlib
-          p=pathlib.Path('update-dist/Financeiro-PRO-android-20.apk')
-          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':20,'versionName':'1.7.3-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-21.apk')
+          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':21,'versionName':'1.8.0-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
           pathlib.Path('update-dist/update.json').write_text(json.dumps(manifest),encoding='utf-8')
           PY
       - uses: actions/upload-artifact@v4
@@ -218,17 +221,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if gh release view android-beta-20 --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          if gh release view android-beta-21 --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release já existente; não será sobrescrita. Incremente versionCode para nova publicação."
             exit 1
           fi
-          gh release create android-beta-20 update-dist/Financeiro-PRO-android-20.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 1.7.3 Beta" --notes "Correcao do canal de atualizacao com consulta alternativa e diagnostico. Verificacao de seguranca integrada ao fluxo Android. Sem migracao SQL nova."
+          gh release create android-beta-21 update-dist/Financeiro-PRO-android-21.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 1.8.0 Beta" --notes "Biometria forte Android 11+, bloqueio ao retornar, lembretes nativos configuraveis e teste de notificacao. Firebase e sincronizacao de preferencias pendentes. Sem migracao SQL."
 
       - name: Conferir manifesto publicado no canal publico
         run: |
           set -eu
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 5 --proto '=https' --proto-redir '=https' --max-time 60 \
-            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-20/update.json -o published-update.json
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-21/update.json -o published-update.json
           python3 - <<'PY'
           import json,pathlib
           actual=json.loads(pathlib.Path('published-update.json').read_text())

@@ -728,6 +728,16 @@ final class NativeUi {
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
+        LinearLayout security=card(p,surface);label(security,"Segurança e biometria",17,fg,true,8);
+        android.content.SharedPreferences securityPrefs=a.getSharedPreferences("native_security",Context.MODE_PRIVATE);
+        CheckBox bio=new CheckBox(a);bio.setText("Permitir biometria forte do Android");bio.setTextColor(fg);bio.setChecked(MainActivity.biometricEnabled(a));bio.setEnabled(android.os.Build.VERSION.SDK_INT>=30);add(security,bio,4);
+        bio.setOnCheckedChangeListener((b,on)->securityPrefs.edit().putBoolean("biometric",on).apply());
+        label(security,"Android 11 ou superior: impressão digital ou rosto, quando classificados como biometria forte. PIN, padrão ou senha continuam disponíveis.",12,muted,false,8);
+        label(security,"Bloquear ao retornar após",13,fg,true,4);
+        RadioGroup delays=new RadioGroup(a);int[] seconds={0,30,60,300};String[] delayLabels={"Imediatamente","30 segundos","1 minuto","5 minutos"};
+        for(int i=0;i<seconds.length;i++){RadioButton option=new RadioButton(a);option.setId(18000+seconds[i]);option.setText(delayLabels[i]);option.setTextColor(fg);delays.addView(option);}
+        delays.check(18000+MainActivity.lockDelay(a));delays.setOnCheckedChangeListener((g,id)->securityPrefs.edit().putInt("lock_delay",id-18000).apply());add(security,delays,4);
+        label(security,"Ao apagar a tela, a sessão será bloqueada. Operações já salvas continuam na fila protegida.",12,muted,false,8);
         LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Compras no cartão, pagamentos de faturas e caixinhas também usam a fila protegida. Recorrências ainda serão incorporadas.",14,muted,false,0);
         LinearLayout alerts=card(p,surface);label(alerts,"Notificações e atualizações",17,fg,true,8);
         label(alerts,"Alertas nativos, sem nomes nem valores. As despesas usam a última cópia válida do mês.",13,muted,false,8);
@@ -735,6 +745,17 @@ final class NativeUi {
         android.content.SharedPreferences alertPrefs=a.getSharedPreferences("native_alert_settings",Context.MODE_PRIVATE);
         CheckBox dueEnabled=new CheckBox(a);dueEnabled.setText("Lembretes de despesas");dueEnabled.setTextColor(fg);dueEnabled.setChecked(alertPrefs.getBoolean("due_enabled",true));add(alerts,dueEnabled,4);
         dueEnabled.setOnCheckedChangeListener((b,on)->{alertPrefs.edit().putBoolean("due_enabled",on).apply();if(!on)NativeNotifications.cancelDue(a);});
+        control(alerts,"Testar notificação do Android",()->NativeNotifications.test(a),false);
+        CheckBox newVersions=new CheckBox(a);newVersions.setText("Avisar novas versões");newVersions.setTextColor(fg);newVersions.setChecked(alertPrefs.getBoolean("updates_enabled",true));add(alerts,newVersions,4);
+        newVersions.setOnCheckedChangeListener((b,on)->{alertPrefs.edit().putBoolean("updates_enabled",on).apply();if(!on)NativeNotifications.cancelUpdate(a);});
+        CheckBox today=new CheckBox(a);today.setText("Despesas vencendo hoje");today.setTextColor(fg);today.setChecked(alertPrefs.getBoolean("due_today",true));add(alerts,today,4);
+        today.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("due_today",on).apply());
+        CheckBox upcoming=new CheckBox(a);upcoming.setText("Despesas próximas do vencimento");upcoming.setTextColor(fg);upcoming.setChecked(alertPrefs.getBoolean("due_upcoming",true));add(alerts,upcoming,4);
+        upcoming.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("due_upcoming",on).apply());
+        CheckBox invoices=new CheckBox(a);invoices.setText("Faturas de cartão pendentes");invoices.setTextColor(fg);invoices.setChecked(alertPrefs.getBoolean("invoices",true));add(alerts,invoices,4);
+        invoices.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("invoices",on).apply());
+        CheckBox income=new CheckBox(a);income.setText("Receitas previstas para hoje");income.setTextColor(fg);income.setChecked(alertPrefs.getBoolean("income",false));add(alerts,income,4);
+        income.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("income",on).apply());
         CheckBox overdue=new CheckBox(a);overdue.setText("Incluir despesas atrasadas");overdue.setTextColor(fg);overdue.setChecked(alertPrefs.getBoolean("overdue",true));add(alerts,overdue,4);
         overdue.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("overdue",on).apply());
         label(alerts,"Antecedência dos lembretes",13,fg,true,4);

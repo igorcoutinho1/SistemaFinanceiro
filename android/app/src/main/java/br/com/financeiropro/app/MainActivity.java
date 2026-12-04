@@ -26,7 +26,14 @@ public final class MainActivity extends Activity {
     private NativeStore store;
     private JSONObject state;
     private boolean unlocked,busy,foreground,onlineLast,connected;
-    private long lastAttempt;
+    private long lastAttempt,pausedAt=-1,authEpoch;
+    private boolean relockRequired,screenOff,authPending;
+    private android.os.CancellationSignal biometricSignal;
+    private final android.content.BroadcastReceiver screenReceiver=new android.content.BroadcastReceiver(){
+        @Override public void onReceive(android.content.Context c,Intent i){
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){screenOff=true;authEpoch++;if(unlocked||busy&&store.exists())lockSession();if(biometricSignal!=null)biometricSignal.cancel();}
+        }
+    };
     private LinearLayout layout, content;
     private TextView status;
     private Button action,logout;
@@ -57,20 +64,34 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store=new NativeStore(this);
+        android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screenReceiver,filter);
         NativeNotifications.schedule(this);
         worker.execute(()->NativeUpdater.cleanupInstalled(this));
         updater=new NativeUpdater(this,this::network,()->foreground&&!busy&&(dashboard==null||!dashboard.editing()));
         if(store.exists())showLocked();else showLogin("");
     }
-    @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();}
+    @Override protected void onResume(){
+        super.onResume();foreground=true;
+        if((unlocked||busy&&store.exists()&&!authPending)&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))lockSession();
+        pausedAt=-1;screenOff=false;
+        handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();
+    }
+    static int lockDelay(android.content.Context c){return NativeAccessPolicy.delay(c.getSharedPreferences("native_security",0).getInt("lock_delay",30));}
+    static boolean biometricEnabled(android.content.Context c){return c.getSharedPreferences("native_security",0).getBoolean("biometric",true);}
+    private void lockSession(){
+        relockRequired=true;unlocked=false;
+        if(dashboard!=null)dashboard.hideData("Sessão bloqueada");
+        showLocked();setBusy(busy);
+    }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
         if(request==1700&&unlocked&&state!=null)worker.execute(()->{
             synchronized(NativeStore.LOCK){try{NativeNotifications.due(this,store.read());}catch(Exception ignored){}}
         });
     }
-    @Override protected void onPause(){setPasswordVisible(false);foreground=false;handler.removeCallbacks(tick);super.onPause();}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);worker.shutdown();if(updater!=null)updater.close();super.onDestroy();}
+    @Override protected void onPause(){setPasswordVisible(false);foreground=false;if(unlocked)pausedAt=android.os.SystemClock.elapsedRealtime();handler.removeCallbacks(tick);super.onPause();}
+    @Override protected void onDestroy(){unregisterReceiver(screenReceiver);if(biometricSignal!=null)biometricSignal.cancel();handler.removeCallbacksAndMessages(null);worker.shutdown();if(updater!=null)updater.close();super.onDestroy();}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private boolean network(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
@@ -123,7 +144,7 @@ public final class MainActivity extends Activity {
         if(passwordToggle!=null){passwordToggle.setText(visible?"Ocultar":"Mostrar");passwordToggle.setContentDescription(visible?"Ocultar senha":"Mostrar senha");}
     }
     private void showLogin(String message){
-        unlocked=false;screen("Organize suas finanças, juntos.");status.setText(message);
+        unlocked=false;relockRequired=false;screen("Organize suas finanças, juntos.");status.setText(message);
         label(layout,"E-mail",14,fg);email=field("seu@email.com",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);layout.addView(email,new LinearLayout.LayoutParams(-1,-2));
         label(layout,"Senha",14,fg);LinearLayout passRow=new LinearLayout(this);passRow.setOrientation(LinearLayout.HORIZONTAL);passRow.setGravity(android.view.Gravity.CENTER_VERTICAL);layout.addView(passRow,new LinearLayout.LayoutParams(-1,-2));
         password=field("Sua senha",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setTypeface(android.graphics.Typeface.DEFAULT);passRow.addView(password,new LinearLayout.LayoutParams(0,-2,1));
@@ -141,23 +162,45 @@ public final class MainActivity extends Activity {
         setPasswordVisible(false);setBusy(true);status.setText("Solicitando recuperação…");worker.execute(()->{try{api.recover(address);post(()->{setBusy(false);status.setText("Se houver uma conta para este e-mail, você receberá instruções para redefinir a senha.");});}catch(Exception ex){post(()->{setBusy(false);status.setText("Não foi possível solicitar a recuperação. Tente novamente.");});}});
     }
     private void showLocked(){
-        screen("Dados locais protegidos");status.setText("Confirme o bloqueio de tela para abrir sua última sessão.");
-        action=button("Desbloquear",()->{
-            KeyguardManager km=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
-            if(!km.isDeviceSecure()){status.setText("Configure PIN, padrão ou senha no Android.");return;}
-            Intent intent=km.createConfirmDeviceCredentialIntent("Financeiro PRO","Confirme sua identidade");
-            if(intent!=null)startActivityForResult(intent,7);
-        });
+        unlocked=false;screen("Dados locais protegidos");status.setText("Confirme sua identidade para abrir a última sessão.");
+        action=button(biometricEnabled(this)&&android.os.Build.VERSION.SDK_INT>=30?"Desbloquear com biometria ou PIN":"Desbloquear com PIN, padrão ou senha",this::authenticateLocal);
         button("Apagar dados locais e trocar de conta",()->confirmLogout());
         button("Verificar atualizações",()->updater.check(true));
+        setBusy(busy);
+    }
+    private void authenticateLocal(){
+        if(busy||authPending)return;
+        if(!deviceSecure()){status.setText("Configure PIN, padrão ou senha no Android.");return;}
+        if(android.os.Build.VERSION.SDK_INT>=30&&biometricEnabled(this)){
+            int allowed=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG|android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+            android.hardware.biometrics.BiometricManager manager=getSystemService(android.hardware.biometrics.BiometricManager.class);
+            if(manager!=null&&manager.canAuthenticate(allowed)==android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS){
+                try{
+                    android.os.CancellationSignal signal=new android.os.CancellationSignal();biometricSignal=signal;authPending=true;
+                    new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Financeiro PRO").setSubtitle("Desbloqueie sua sessão protegida").setAllowedAuthenticators(allowed).build()
+                        .authenticate(signal,getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                            @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r){if(biometricSignal!=signal)return;biometricSignal=null;authPending=false;openProtectedSession();}
+                            @Override public void onAuthenticationError(int code,CharSequence message){if(biometricSignal!=signal)return;biometricSignal=null;authPending=false;if(status!=null)status.setText("Autenticação não concluída. Toque em desbloquear para tentar novamente.");}
+                        });return;
+                }catch(RuntimeException e){authPending=false;biometricSignal=null;}
+            }
+        }
+        KeyguardManager km=getSystemService(KeyguardManager.class);
+        Intent intent=km.createConfirmDeviceCredentialIntent("Financeiro PRO","Confirme sua identidade");
+        if(intent!=null){authPending=true;try{startActivityForResult(intent,7);}catch(RuntimeException e){authPending=false;status.setText("Não foi possível abrir a autenticação do Android.");}}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==81){if(dashboard!=null)dashboard.receiptSelected(result==RESULT_OK&&data!=null?data.getData():null);return;}
-        if(request!=7||result!=RESULT_OK||busy)return;
+        if(request!=7||!authPending)return;
+        authPending=false;if(result==RESULT_OK)openProtectedSession();
+    }
+    private void openProtectedSession(){
+        if(busy||!deviceSecure())return;
+        final long epoch=authEpoch;pausedAt=-1;screenOff=false;
         setBusy(true);worker.execute(()->{
-            try{JSONObject loaded=store.read();post(()->{state=loaded;unlocked=true;setBusy(false);if(loaded.optBoolean("blocked")){showLogin("Valide novamente a mesma conta para recuperar a fila local.");}else if(network())sync();else showDashboard("Sem internet • última sincronização");});}
-            catch(Exception e){post(()->{setBusy(false);status.setText("Não foi possível abrir os dados protegidos. Apague os dados locais e entre novamente.");});}
+            try{JSONObject loaded=store.read();post(()->{state=loaded;setBusy(false);if(epoch!=authEpoch){lockSession();return;}relockRequired=false;screenOff=false;pausedAt=-1;unlocked=true;if(loaded.optBoolean("blocked")){showLogin("Valide novamente a mesma conta para recuperar a fila local.");}else if(network())sync();else showDashboard("Sem internet • última sincronização");});}
+            catch(Exception e){post(()->{setBusy(false);if(status!=null)status.setText("Não foi possível abrir os dados protegidos. Apague os dados locais e entre novamente.");});}
         });
     }
     private void login(){
@@ -213,6 +256,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void showDashboard(String message){
+        if(relockRequired||!unlocked||(!foreground&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))){lockSession();return;}
         if(dashboard==null){
             dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;

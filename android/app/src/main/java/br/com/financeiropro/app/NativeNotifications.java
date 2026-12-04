@@ -30,6 +30,11 @@ final class NativeNotifications {
             a.startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,a.getPackageName()));
         }
     }
+    static void test(Activity a){
+        schedule(a);
+        if(notify(a,UPDATE_CHANNEL,1801,"Financeiro PRO • Teste","Notificações nativas estão habilitadas."))android.widget.Toast.makeText(a,"Notificação de teste enviada.",android.widget.Toast.LENGTH_SHORT).show();
+        else android.widget.Toast.makeText(a,"Autorize as notificações e confira o canal de atualizações.",android.widget.Toast.LENGTH_LONG).show();
+    }
     static void cancelDue(Context c) {
         c.getSystemService(NotificationManager.class).cancel(DUE);
         c.getSharedPreferences("native_alerts",0).edit().remove("due_day").apply();
@@ -56,20 +61,36 @@ final class NativeNotifications {
         android.content.SharedPreferences settings=c.getSharedPreferences("native_alert_settings",0);
         if(!settings.getBoolean("due_enabled",true)){cancelDue(c);return;}
         int days=settings.getInt("due_days",3);
-        boolean overdue=settings.getBoolean("overdue",true);
-        boolean pending=false;JSONArray rows=state.optJSONArray("rows");
+        boolean overdue=settings.getBoolean("overdue",true),upcoming=settings.getBoolean("due_upcoming",true),sameDay=settings.getBoolean("due_today",true);
+        boolean pending=false,invoice=false,income=false;JSONArray rows=state.optJSONArray("rows");
         if(rows!=null)for(int i=0;i<rows.length();i++){
-            JSONObject r=rows.optJSONObject(i);if(r==null||!"expense".equals(r.optString("type"))||!"pending".equals(r.optString("status")))continue;
-            try{LocalDate date=LocalDate.parse(r.getString("due_date"));if(date.isBefore(today)?overdue:!date.isAfter(today.plusDays(days))){pending=true;break;}}catch(Exception ignored){}
+            JSONObject r=rows.optJSONObject(i);if(r==null||!"pending".equals(r.optString("status")))continue;
+            try{
+                LocalDate date=LocalDate.parse(r.getString("due_date"));
+                if("income".equals(r.optString("type"))&&settings.getBoolean("income",false)&&date.equals(today))income=true;
+                if("expense".equals(r.optString("type"))&&NativeReminderPolicy.matches(date,today,days,upcoming,sameDay,overdue)){
+                    if(!r.isNull("card_id")&&!r.isNull("card_reference_date")){if(settings.getBoolean("invoices",true))invoice=true;}
+                    else pending=true;
+                }
+            }catch(Exception ignored){}
         }
+        JSONObject invoiceData=state.optJSONObject("invoices");
+        JSONArray invoiceRows=invoiceData==null||invoiceData.optBoolean("overflow")?null:invoiceData.optJSONArray("rows");
+        if(settings.getBoolean("invoices",true)&&invoiceRows!=null)for(int i=0;i<invoiceRows.length();i++){
+            JSONObject r=invoiceRows.optJSONObject(i);if(r==null||!"pending".equals(r.optString("status")))continue;
+            try{if(NativeReminderPolicy.matches(LocalDate.parse(r.getString("due_date")),today,days,upcoming,sameDay,overdue)){invoice=true;break;}}catch(Exception ignored){}
+        }
+        String types=(pending?"Despesas; ":"")+(invoice?"Faturas; ":"")+(income?"Receitas previstas; ":"");
+        pending=pending||invoice||income;
         if(!pending){cancelDue(c);return;}
         android.content.SharedPreferences prefs=c.getSharedPreferences("native_alerts",0);
         if(today.toString().equals(prefs.getString("due_day","")))return;
-        if(notify(c,DUE_CHANNEL,DUE,"Financeiro PRO • Vencimentos","Existem despesas pendentes próximas do vencimento ou em atraso. Abra o aplicativo para conferir os dados sincronizados."))
+        if(notify(c,DUE_CHANNEL,DUE,"Financeiro PRO • Vencimentos","Lembretes: "+types+"abra o aplicativo para conferir os dados sincronizados."))
             prefs.edit().putString("due_day",today.toString()).apply();
     }
     static void update(Context c,int code,String name,boolean ready){
         android.content.SharedPreferences prefs=c.getSharedPreferences("native_alerts",0);
+        if(!c.getSharedPreferences("native_alert_settings",0).getBoolean("updates_enabled",true))return;
         if(code<=BuildConfig.VERSION_CODE||prefs.getInt("update_code",0)>code||(prefs.getInt("update_code",0)==code&&(!ready||prefs.getBoolean("update_ready",false))))return;
         if(notify(c,UPDATE_CHANNEL,UPDATE,"Financeiro PRO • "+(ready?"APK pronto":"Nova versão"),"Versão "+name+(ready?" baixada e verificada. Abra o aplicativo para instalar.":" disponível. Abra o aplicativo para atualizar.")))
             prefs.edit().putInt("update_code",code).putBoolean("update_ready",ready).apply();
