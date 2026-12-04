@@ -30,6 +30,10 @@ final class NativeUpdater {
     private static final String DOWNLOAD="https://github.com/"+REPO+"/releases/download/";
     private static final long MAX_APK=100L*1024*1024, DAY=24L*60*60*1000;
     private static final Object APK_LOCK=new Object();
+    private static final class ChannelHttpFailure extends IOException {
+        final int status;
+        ChannelHttpFailure(int status){super("HTTP "+status);this.status=status;}
+    }
     private final Activity a;
     private final BooleanSupplier network,canShow;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -61,13 +65,13 @@ final class NativeUpdater {
         worker.execute(()->{
             try{
                 Release r=latest(a);
-                if(r!=null)NativeNotifications.update(a,r.code,r.name,false);else NativeNotifications.cancelUpdate(a);
+                try{if(r!=null)NativeNotifications.update(a,r.code,r.name,false);else NativeNotifications.cancelUpdate(a);}catch(RuntimeException ignored){}
                 post(()->{working=false;if(showing())dialog.dismiss();if(!canShow.getAsBoolean())return;
                     if(r==null){if(manual)message("Aplicativo atualizado","Nenhuma versão mais recente está disponível no canal beta.");return;}
                     dialog=new AlertDialog.Builder(a).setTitle("Atualização disponível").setMessage("Versão "+r.name+"\nTamanho: "+String.format(Locale.US,"%.1f MB",r.size/1048576.0)+"\n\nO APK será verificado antes da instalação. Seus dados locais são preservados quando a assinatura é compatível.")
                         .setNegativeButton("Depois",null).setPositiveButton("Baixar", (d,w)->download(r)).show();
                 });
-            }catch(Exception e){post(()->{working=false;if(showing())dialog.dismiss();if(manual)message("Atualização indisponível","Não foi possível consultar ou validar o canal de atualização. Tente novamente mais tarde.");});}
+            }catch(Exception e){post(()->{working=false;if(showing())dialog.dismiss();if(manual)message("Atualização indisponível",explain(e));});}
         });
     }
     static boolean autoWifi(Context c){
@@ -81,7 +85,7 @@ final class NativeUpdater {
     static void checkInBackground(Context c) throws Exception {
         Release r=latest(c);
         if(r==null){NativeNotifications.cancelUpdate(c);return;}
-        NativeNotifications.update(c,r.code,r.name,false);
+        try{NativeNotifications.update(c,r.code,r.name,false);}catch(RuntimeException ignored){}
         if(autoWifi(c)&&wifi(c)&&!Thread.currentThread().isInterrupted()){
             obtain(c,r,true);
             NativeNotifications.update(c,r.code,r.name,true);
@@ -105,7 +109,42 @@ final class NativeUpdater {
             if(ok)prefs.edit().putInt("cleanup_version",BuildConfig.VERSION_CODE).apply();
         }
     }
+    private static String explain(Exception e){
+        if(e instanceof ChannelHttpFailure){int status=((ChannelHttpFailure)e).status;
+            if(status==403||status==429)return "O GitHub limitou ou recusou a consulta (HTTP "+status+"). Tente novamente mais tarde ou consulte a release oficial.";
+            return "O canal de atualização retornou HTTP "+status+". Consulte a release oficial.";
+        }
+        if(e instanceof java.net.UnknownHostException)return "Não foi possível resolver o endereço do GitHub. Confira DNS e conexão.";
+        if(e instanceof java.net.SocketTimeoutException)return "A conexão com o GitHub excedeu o tempo limite.";
+        if(e instanceof javax.net.ssl.SSLException)return "Não foi possível estabelecer conexão HTTPS segura com o GitHub.";
+        if(e instanceof JSONException)return "O manifesto de atualização retornou dados inválidos.";
+        if(e instanceof IOException){String detail=e.getMessage();
+            if("Invalid manifest".equals(detail)||"Invalid assets".equals(detail))return "O manifesto ou os arquivos da release não correspondem à versão esperada.";
+            if("Untrusted host".equals(detail)||"Redirect limit".equals(detail))return "O redirecionamento do GitHub não foi aceito pela validação de segurança.";
+        }
+        return "Não foi possível consultar ou validar o canal de atualização. Consulte a release oficial e tente novamente.";
+    }
     private static Release latest(Context context) throws Exception {
+        try{return latestFromApi(context);}
+        catch(Exception primary){
+            // Public REST API may be rate-limited. Direct versioned assets use a separate path.
+            // Never convert a failed API lookup into a false "up to date" result.
+            try{Release fallback=probeDirect(context);if(fallback!=null)return fallback;}
+            catch(Exception secondary){primary.addSuppressed(secondary);}
+            throw primary;
+        }
+    }
+    private static Release probeDirect(Context context) throws Exception {
+        Release found=null;int misses=0;
+        for(int code=BuildConfig.VERSION_CODE+1;code<=BuildConfig.VERSION_CODE+12&&misses<3;code++){
+            if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
+            try{Release release=readRelease(context,code,-1);found=release;misses=0;}
+            catch(ChannelHttpFailure e){if(e.status==404){misses++;continue;}if(found!=null)return found;throw e;}
+            catch(Exception e){if(found!=null)return found;throw e;}
+        }
+        return found;
+    }
+    private static Release latestFromApi(Context context) throws Exception {
         JSONArray releases=new JSONArray(read(API,8*1024*1024));int best=BuildConfig.VERSION_CODE;JSONObject selected=null;
         for(int i=0;i<releases.length();i++){
             JSONObject r=releases.getJSONObject(i);String tag=r.optString("tag_name");
@@ -117,9 +156,13 @@ final class NativeUpdater {
         JSONArray assets=selected.getJSONArray("assets");JSONObject apk=null,meta=null;
         for(int i=0;i<assets.length();i++){JSONObject item=assets.getJSONObject(i);String n=item.optString("name");if(n.equals("Financeiro-PRO-android-"+best+".apk"))apk=item;else if(n.equals("update.json"))meta=item;}
         if(apk==null||meta==null||!apk.optString("browser_download_url").equals(prefix+"Financeiro-PRO-android-"+best+".apk")||!meta.optString("browser_download_url").equals(prefix+"update.json"))throw new IOException("Invalid assets");
+        return readRelease(context,best,apk.getLong("size"));
+    }
+    private static Release readRelease(Context context,int best,long expectedSize) throws Exception {
+        String prefix=DOWNLOAD+"android-beta-"+best+"/";
         JSONObject info=new JSONObject(read(prefix+"update.json",16384));
         String name=info.getString("versionName"),hash=info.getString("sha256");long size=info.getLong("size");
-        if(info.getInt("versionCode")!=best||!context.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||size!=apk.getLong("size"))throw new IOException("Invalid manifest");
+        if(info.getInt("versionCode")!=best||!context.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||(expectedSize>=0&&size!=expectedSize))throw new IOException("Invalid manifest");
         return new Release(best,name,hash,size);
     }
     private static boolean allowed(URL u){
@@ -134,7 +177,7 @@ final class NativeUpdater {
             HttpsURLConnection c=(HttpsURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","Financeiro-PRO-Android");
             if("api.github.com".equals(url.getHost())){c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");}
             int status=c.getResponseCode();if(status>=200&&status<300)return c;
-            String next=c.getHeaderField("Location");c.disconnect();if((status==301||status==302||status==303||status==307||status==308)&&next!=null){url=new URL(url,next);continue;}throw new IOException("HTTP "+status);
+            String next=c.getHeaderField("Location");c.disconnect();if((status==301||status==302||status==303||status==307||status==308)&&next!=null){url=new URL(url,next);continue;}throw new ChannelHttpFailure(status);
         }
         throw new IOException("Redirect limit");
     }

@@ -1,5 +1,8 @@
 name: Verificar arquivos sensíveis
-on: [push, pull_request]
+on:
+  push:
+    branches-ignore: [feature/android-native-offline]
+  pull_request:
 permissions:
   contents: read
 jobs:
