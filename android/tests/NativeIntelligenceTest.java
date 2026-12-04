@@ -18,6 +18,11 @@ final class NativeIntelligenceTest {
         eq("120",NativeIntelligence.utilization(n("480"),n("400")));
         if(NativeIntelligence.utilization(n("1"),n("0"))!=null||m.count!=4||m.paidCount!=2)throw new AssertionError();
         if(!"alimentação".equals(NativeIntelligence.categoryKey(" ALIMENTAÇÃO ")))throw new AssertionError();
+        eq("1250",NativeIntelligence.projectedBalance(n("1000"),n("500"),n("250")));
+        eq("-350",NativeIntelligence.projectedBalance(n("-100"),n("50"),n("300")));
+        eq("0",NativeIntelligence.projectedBalance(n("0"),n("0"),n("0")));
+        boolean invalid=false;try{NativeIntelligence.projectedBalance(n("10"),n("-1"),n("0"));}catch(IllegalArgumentException ex){invalid=true;}
+        if(!invalid)throw new AssertionError("Negative pending accepted");
         System.out.println("NativeIntelligenceTest OK");
     }
 }

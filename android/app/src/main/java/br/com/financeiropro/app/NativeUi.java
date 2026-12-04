@@ -266,6 +266,7 @@ final class NativeUi {
         control(health,"Atualizar inteligência financeira",sync,false);
         if(intel==null||!month.equals(intel.optString("month"))){label(health,"Histórico, orçamentos e análise familiar ainda não consultados. Conecte-se e sincronize.",13,muted,false,8);return;}
         label(health,"Histórico consultado: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(intel.optLong("loaded"))),12,muted,false,8);
+        renderEvolution(p,intel.optJSONObject("evolution"));
         JSONArray series=intel.optJSONArray("series");
         LinearLayout history=card(p,surface);label(history,"Evolução financeira • 12 meses",17,fg,true,8);
         BigDecimal max=BigDecimal.ONE,cumulative=BigDecimal.ZERO,yearIncome=BigDecimal.ZERO,yearExpense=BigDecimal.ZERO;int coverage=0;
@@ -311,6 +312,35 @@ final class NativeUi {
             label(family,"A receber: "+money(decimal(f,"pending_income"))+" • A pagar: "+money(decimal(f,"pending_expense")),13,muted,false,4);
             label(family,"Resultado: "+money(income.subtract(expense))+" • "+f.optLong("count")+" lançamento(s)",13,muted,false,8);}
         label(family,"Distribuição por autor do lançamento; não representa necessariamente quem consumiu ou pagou.",12,muted,false,5);
+    }
+    private void renderEvolution(LinearLayout p,JSONObject evolution){
+        LinearLayout c=card(p,surface);label(c,"Evolução do saldo financeiro",17,fg,true,8);
+        if(evolution==null){label(c,"Consulta indisponível. Sincronize após instalar a migração 039. Nenhum saldo foi presumido.",13,muted,false,8);return;}
+        JSONArray points=evolution.optJSONArray("points");JSONObject current=points.optJSONObject(11);
+        BigDecimal paid=decimal(current,"paid_balance"),pendingIncome=decimal(current,"pending_income"),pendingExpense=decimal(current,"pending_expense");
+        BigDecimal projected=NativeIntelligence.projectedBalance(paid,pendingIncome,pendingExpense);
+        label(c,"Saldo anterior ao período de 12 meses: "+money(decimal(evolution,"opening_balance")),13,muted,false,5);
+        label(c,"Saldo liquidado acumulado: "+money(paid),19,paid.signum()<0?red:green,true,5);
+        label(c,"Pendências acumuladas a receber: "+money(pendingIncome),14,fg,false,4);
+        label(c,"Pendências acumuladas a pagar: "+money(pendingExpense),14,red,false,4);
+        label(c,"Saldo projetado até o fim do mês: "+money(projected),17,projected.signum()<0?red:green,true,8);
+        label(c,"Pendências de meses anteriores: a receber "+money(decimal(evolution,"prior_pending_income"))+" • a pagar "+money(decimal(evolution,"prior_pending_expense")),12,muted,false,8);
+        if(projected.signum()<0)label(c,"Atenção: os compromissos registrados superam o saldo e as receitas previstas.",13,red,true,8);
+        label(c,"Histórico de 12 meses • saldos no fechamento por vencimento",15,fg,true,6);
+        BigDecimal max=BigDecimal.ONE;
+        for(int i=0;i<12;i++)max=max.max(decimal(points.optJSONObject(i),"paid_balance").abs());
+        for(int i=0;i<12;i++){
+            JSONObject item=points.optJSONObject(i);BigDecimal value=decimal(item,"paid_balance");String name=monthText(item.optString("month").substring(0,7));
+            if(item.optLong("paid_count")==0){label(c,name+" • sem registros liquidados até o período",12,muted,false,5);continue;}
+            label(c,name+" • "+money(value),13,value.signum()<0?red:fg,true,3);
+            bar(c,value.signum()<0?"Saldo negativo (magnitude)":"Saldo positivo (magnitude)",value.abs(),max,value.signum()<0?red:green);
+        }
+        label(c,"Projeção acumulada • próximos 3 meses",15,fg,true,6);
+        for(int i=12;i<15;i++){
+            JSONObject item=points.optJSONObject(i);BigDecimal future=NativeIntelligence.projectedBalance(decimal(item,"paid_balance"),decimal(item,"pending_income"),decimal(item,"pending_expense"));
+            label(c,monthText(item.optString("month").substring(0,7))+" • "+money(future),14,future.signum()<0?red:green,true,6);
+        }
+        label(c,"Cada projeção inclui o saldo anterior e todas as pendências até o fim do mês indicado, sem somar novamente as transferências internas. Base: registros atuais por vencimento, inclusive ajustes retroativos. Não é patrimônio líquido, saldo bancário real ou garantia de recebimento.",12,muted,false,8);
     }
     private void openBudget(JSONObject b,boolean remove){
         if(!available||busy||editing()||!"admin".equals(accountRole))return;

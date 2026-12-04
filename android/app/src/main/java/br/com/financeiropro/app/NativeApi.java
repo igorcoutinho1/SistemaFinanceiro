@@ -200,13 +200,35 @@ final class NativeApi {
         try{family=new JSONArray(request("/rest/v1/rpc/phase26_summary",token,new JSONObject().put("p_group",group).put("p_from",start.toString()).put("p_before",start.plusMonths(1).toString())));}
         catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;familyAvailable=false;}
         JSONObject snapshot=new JSONObject().put("group",group).put("month",start.toString()).put("loaded",System.currentTimeMillis()).put("series",series).put("budgets",budgets).put("budgets_available",budgetsAvailable).put("family",family).put("family_available",familyAvailable);
+        try{
+            JSONObject evolution=new JSONObject(request("/rest/v1/rpc/android_financial_evolution",token,new JSONObject().put("p_group",group).put("p_month",start.toString())));
+            validateEvolution(evolution,group,start);
+            snapshot.put("evolution",evolution);
+        }catch(MembershipFailure ex){throw ex;}catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;}
+        catch(Exception ex){/* Optional module: do not replace missing data with zero. */}
         validateIntelligence(snapshot,group);
         return snapshot;
+    }
+    private static void validateEvolution(JSONObject e,String group,LocalDate start) throws Exception {
+        if(!NativeIdentity.sameId(group,e.optString("group")))throw new MembershipFailure();
+        if(!start.toString().equals(e.getString("month")))throw new java.io.IOException("Evolution month");
+        new java.math.BigDecimal(e.getString("opening_balance"));
+        for(String k:new String[]{"prior_pending_income","prior_pending_expense"})if(new java.math.BigDecimal(e.getString(k)).signum()<0)throw new java.io.IOException("Evolution pending");
+        JSONArray points=e.getJSONArray("points");if(points.length()!=15)throw new java.io.IOException("Evolution length");
+        long prior=-1;
+        for(int i=0;i<15;i++){
+            JSONObject point=points.getJSONObject(i);
+            if(!start.plusMonths(i-11).toString().equals(point.getString("month")))throw new java.io.IOException("Evolution date");
+            long count=point.getLong("paid_count");if(count<0||count<prior)throw new java.io.IOException("Evolution count");prior=count;
+            new java.math.BigDecimal(point.getString("paid_balance"));
+            for(String k:new String[]{"pending_income","pending_expense"})if(new java.math.BigDecimal(point.getString(k)).signum()<0)throw new java.io.IOException("Evolution amount");
+        }
     }
     private static void validateIntelligence(JSONObject value,String group) throws Exception {
         if(!NativeIdentity.sameId(group,value.optString("group")))throw new MembershipFailure();
         if(value.getLong("loaded")<=0||value.toString().getBytes(StandardCharsets.UTF_8).length>512*1024)throw new java.io.IOException("Intelligence size");
         java.time.YearMonth current=java.time.YearMonth.from(LocalDate.parse(value.getString("month")));
+        JSONObject evolution=value.optJSONObject("evolution");if(evolution!=null)validateEvolution(evolution,group,current.atDay(1));
         JSONArray series=value.getJSONArray("series"),budgets=value.getJSONArray("budgets"),family=value.getJSONArray("family");
         if(series.length()!=15||budgets.length()>1000||family.length()>1000)throw new java.io.IOException("Intelligence rows");
         for(int i=0;i<15;i++){JSONObject m=series.getJSONObject(i);if(!current.plusMonths(i-11).toString().equals(m.getString("month"))||m.getInt("count")<0||m.getInt("paid_count")<0||m.getInt("paid_count")>m.getInt("count"))throw new java.io.IOException("Intelligence month");

@@ -33,6 +33,10 @@ final class NativeIntelligence {
         String k=value==null?"":value.trim().replaceAll("\\s+"," ").toLowerCase(new Locale("pt","BR"));
         return k.isEmpty()?"outros":k;
     }
+    static BigDecimal projectedBalance(BigDecimal paid,BigDecimal pendingIncome,BigDecimal pendingExpense){
+        if(pendingIncome.signum()<0||pendingExpense.signum()<0)throw new IllegalArgumentException("Invalid pending");
+        return paid.add(pendingIncome).subtract(pendingExpense);
+    }
     static BigDecimal utilization(BigDecimal spent,BigDecimal limit){
         return limit.signum()<=0?null:spent.multiply(BigDecimal.valueOf(100)).divide(limit,1,RoundingMode.HALF_UP);
     }
