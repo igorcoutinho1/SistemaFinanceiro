@@ -130,7 +130,7 @@ final class NativeUi {
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","");
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -151,7 +151,7 @@ final class NativeUi {
         goalsOpen=false;
         if(detail!=null){detail.dismiss();detail=null;}
         View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
-        selected=tab;render();
+        selected=tab;render();if(tab==3&&available&&!busy)sync.run();
     }
     boolean goHome(){if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
@@ -250,9 +250,62 @@ final class NativeUi {
     private final class EntryAdapter extends BaseAdapter{
         List<NativeFinance.Entry> items=new ArrayList<>();public int getCount(){return items.size();}public Object getItem(int p){return items.get(p);}public long getItemId(int p){return p;}public View getView(int p,View old,android.view.ViewGroup parent){return entryView(items.get(p));}
     }
+    boolean intelligenceRequested(){return available&&selected==3;}
+    private String monthText(String value){try{return java.time.YearMonth.parse(value).format(DateTimeFormatter.ofPattern("MMM yyyy",BR));}catch(Exception e){return value;}}
+    private BigDecimal balance(JSONObject m){return decimal(m,"income").subtract(decimal(m,"expense"));}
+    private void intelligence(LinearLayout p,NativeFinance.Summary s){
+        LinearLayout health=card(p,surface);label(health,"Saúde financeira • mês atual",17,fg,true,8);
+        BigDecimal rate=s.income.signum()==0?null:NativeIntelligence.utilization(s.result(),s.income);
+        label(health,"Taxa de economia: "+(rate==null?"Indisponível (sem receitas recebidas)":rate.toPlainString().replace('.',',')+"%"),15,rate!=null&&rate.signum()<0?red:fg,true,5);
+        label(health,"Resultado: "+money(s.result()),14,s.result().signum()<0?red:green,false,5);
+        label(health,"Resultado projetado: "+money(s.projected()),14,s.projected().signum()<0?red:fg,false,5);
+        if(s.projected().signum()<0)label(health,"Atenção: projeção negativa caso todas as pendências sejam liquidadas.",13,red,false,8);
+        JSONObject intel=identity==null?null:identity.optJSONObject("intelligence");
+        control(health,"Atualizar inteligência financeira",sync,false);
+        if(intel==null||!month.equals(intel.optString("month"))){label(health,"Histórico, orçamentos e análise familiar ainda não consultados. Conecte-se e sincronize.",13,muted,false,8);return;}
+        label(health,"Histórico consultado: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(intel.optLong("loaded"))),12,muted,false,8);
+        JSONArray series=intel.optJSONArray("series");
+        LinearLayout history=card(p,surface);label(history,"Evolução financeira • 12 meses",17,fg,true,8);
+        BigDecimal max=BigDecimal.ONE,cumulative=BigDecimal.ZERO,yearIncome=BigDecimal.ZERO,yearExpense=BigDecimal.ZERO;int coverage=0;
+        for(int i=0;i<12;i++){JSONObject m=series.optJSONObject(i);max=max.max(decimal(m,"income")).max(decimal(m,"expense"));yearIncome=yearIncome.add(decimal(m,"income"));yearExpense=yearExpense.add(decimal(m,"expense"));if(m.optInt("paid_count")>0)coverage++;}
+        label(history,"Receitas: "+money(yearIncome)+" • Despesas: "+money(yearExpense),13,fg,false,5);
+        label(history,coverage+"/12 meses com lançamentos liquidados. O mês atual ainda está em andamento.",12,muted,false,8);
+        for(int i=0;i<12;i++){JSONObject m=series.optJSONObject(i);cumulative=cumulative.add(balance(m));label(history,monthText(m.optString("month")),14,fg,true,5);
+            if(m.optInt("count")==0){label(history,"Sem lançamentos registrados",12,muted,false,7);continue;}
+            bar(history,"Receitas",decimal(m,"income"),max,green);bar(history,"Despesas",decimal(m,"expense"),max,red);
+            label(history,"Resultado acumulado no período: "+money(cumulative),12,muted,false,7);}
+        label(history,"Resultado acumulado não equivale a patrimônio líquido nem saldo bancário.",12,muted,false,8);
+        LinearLayout forecast=card(p,surface);label(forecast,"Projeções • próximos 3 meses",17,fg,true,8);
+        for(int i=12;i<15;i++){JSONObject m=series.optJSONObject(i);label(forecast,monthText(m.optString("month")),14,fg,true,5);
+            if(m.optInt("count")==0){label(forecast,"Sem lançamentos previstos registrados",12,muted,false,8);continue;}
+            BigDecimal projected=balance(m).add(decimal(m,"pending_income")).subtract(decimal(m,"pending_expense"));
+            label(forecast,"A receber: "+money(decimal(m,"pending_income"))+" • A pagar: "+money(decimal(m,"pending_expense")),13,muted,false,4);
+            label(forecast,"Resultado previsto: "+money(projected),14,projected.signum()<0?red:green,true,8);}
+        label(forecast,"Somente lançamentos registrados. Não é uma previsão garantida de saldo.",12,muted,false,5);
+        LinearLayout budget=card(p,surface);label(budget,"Orçamentos por categoria",17,fg,true,8);
+        Map<String,BigDecimal> spent=new HashMap<>();for(NativeFinance.Entry e:rows)if(e.expense()&&e.paid())spent.merge(NativeIntelligence.categoryKey(e.category),e.amount,BigDecimal::add);
+        JSONArray budgets=intel.optJSONArray("budgets");
+        if(!intel.optBoolean("budgets_available"))label(budget,"Orçamentos indisponíveis nesta consulta.",13,muted,false,8);
+        else if(budgets.length()==0)label(budget,"Nenhum orçamento cadastrado.",13,muted,false,8);
+        else for(int i=0;i<budgets.length();i++){JSONObject b=budgets.optJSONObject(i);String name=b.optString("category_name");BigDecimal limit=decimal(b,"monthly_limit"),paid=spent.getOrDefault(NativeIntelligence.categoryKey(name),BigDecimal.ZERO);
+            BigDecimal used=NativeIntelligence.utilization(paid,limit);label(budget,name+" • "+used.toPlainString().replace('.',',')+"%",14,fg,true,4);
+            bar(budget,"Pago / limite "+money(limit),paid,limit,paid.compareTo(limit)>0?red:blue);
+            label(budget,(paid.compareTo(limit)>0?"Excedido: ":"Restante: ")+money(limit.subtract(paid).abs()),13,paid.compareTo(limit)>0?red:muted,false,8);}
+        label(budget,"Limites atuais da família. Cadastro e edição pela web nesta etapa.",12,muted,false,8);
+        LinearLayout family=card(p,surface);label(family,"Comparativo familiar • mês atual",17,fg,true,8);
+        JSONArray people=intel.optJSONArray("family");
+        if(!intel.optBoolean("family_available"))label(family,"Análise familiar indisponível nesta consulta.",13,muted,false,8);
+        else if(people.length()==0)label(family,"Nenhum integrante ou lançamento encontrado.",13,muted,false,8);
+        else for(int i=0;i<people.length();i++){JSONObject f=people.optJSONObject(i);BigDecimal income=decimal(f,"paid_income"),expense=decimal(f,"paid_expense");
+            label(family,f.optString("label","Integrante")+(identity.optString("user").equals(f.optString("author_id"))?" (você)":""),15,fg,true,5);
+            label(family,"Recebido: "+money(income)+" • Pago: "+money(expense),13,fg,false,4);
+            label(family,"A receber: "+money(decimal(f,"pending_income"))+" • A pagar: "+money(decimal(f,"pending_expense")),13,muted,false,4);
+            label(family,"Resultado: "+money(income.subtract(expense))+" • "+f.optLong("count")+" lançamento(s)",13,muted,false,8);}
+        label(family,"Distribuição por autor do lançamento; não representa necessariamente quem consumiu ou pagou.",12,muted,false,5);
+    }
     private void analysis(LinearLayout p){
         label(p,"Análises",23,fg,true,5);label(p,"Despesas pagas e movimentação por carteira",14,muted,false,14);
-        NativeFinance.Summary s=NativeFinance.summarize(rows);LinearLayout c=card(p,surface);label(c,"Despesas pagas por categoria",17,fg,true,10);
+        NativeFinance.Summary s=NativeFinance.summarize(rows);intelligence(p,s);LinearLayout c=card(p,surface);label(c,"Despesas pagas por categoria",17,fg,true,10);
         List<Map.Entry<String,BigDecimal>> categories=new ArrayList<>(NativeFinance.categories(rows).entrySet());categories.sort((x,y)->y.getValue().compareTo(x.getValue()));
         if(categories.isEmpty())label(c,"Sem despesas pagas no período.",14,muted,false,0);for(Map.Entry<String,BigDecimal> e:categories)bar(c,e.getKey(),e.getValue(),s.expense,red);
         label(p,"Movimentação por carteira",18,fg,true,8);
