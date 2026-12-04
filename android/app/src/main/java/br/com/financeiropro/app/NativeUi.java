@@ -172,6 +172,16 @@ final class NativeUi {
         LinearLayout hero=card(p,color("#1D4ED8"));label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
+        NativePlanning.Result plan=NativePlanning.calculate(rows,LocalDate.now());
+        LinearLayout planning=card(p,surface);label(planning,"Planejamento financeiro",17,fg,true,8);
+        label(planning,"Despesas atrasadas: "+money(plan.overdue)+" • "+plan.overdueCount,14,red,false,5);
+        label(planning,"Vencem hoje: "+money(plan.dueToday)+" • "+plan.todayCount,14,fg,false,5);
+        label(planning,"Próximos 7 dias: "+money(plan.dueSoon)+" • "+plan.soonCount,14,fg,false,5);
+        label(planning,"Resultado projetado: "+money(plan.projected),16,plan.projected.signum()<0?red:green,true,8);
+        if(plan.projected.signum()<0)label(planning,"As despesas previstas superam as receitas do mês.",13,red,false,8);
+        label(planning,"Compromissos por categoria",14,fg,true,5);
+        for(java.util.Map.Entry<String,BigDecimal> item:plan.committedByCategory.entrySet())label(planning,item.getKey()+" • "+money(item.getValue()),13,muted,false,4);
+        label(planning,"Somente lançamentos confirmados do mês sincronizado; não inclui operações na fila nem vencimentos de outros meses.",12,muted,false,4);
         LinearLayout chart=card(p,surface);label(chart,"Movimentação liquidada",17,fg,true,12);BigDecimal max=s.income.max(s.expense);bar(chart,"Receitas",s.income,max,green);bar(chart,"Despesas",s.expense,max,red);
         LinearLayout recent=card(p,surface);label(recent,"Últimos vencimentos do mês",17,fg,true,8);
         if(rows.isEmpty())label(recent,"Nenhum lançamento neste mês.",14,muted,false,4);
