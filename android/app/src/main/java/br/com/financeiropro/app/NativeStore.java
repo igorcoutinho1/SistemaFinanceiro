@@ -17,10 +17,13 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Private, authenticated encryption at rest. Never writes plaintext or password. */
 final class NativeStore {
+    static final Object LOCK = new Object();
+    private final Context context;
     private static final String ALIAS = "financeiro_native_snapshot_v1";
     private static final int MAX = 24 * 1024 * 1024;
     private final AtomicFile file;
     NativeStore(Context context) {
+        this.context=context.getApplicationContext();
         file = new AtomicFile(new File(context.getNoBackupFilesDir(), "native-snapshot.bin"));
     }
     boolean exists() { return file.getBaseFile().exists() || new File(file.getBaseFile().getPath()+".bak").exists(); }
@@ -37,7 +40,7 @@ final class NativeStore {
             .setKeySize(256).setRandomizedEncryptionRequired(true).build());
         return gen.generateKey();
     }
-    JSONObject read() throws Exception {
+    JSONObject read() throws Exception { synchronized(LOCK) {
         byte[] bytes = file.readFully();
         if (bytes.length < 29 || bytes.length > MAX || bytes[0] != 1) throw new java.io.IOException("Invalid cache");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -45,8 +48,8 @@ final class NativeStore {
         JSONObject state=new JSONObject(new String(cipher.doFinal(bytes,13,bytes.length-13),StandardCharsets.UTF_8));
         NativeApi.validateOwnership(state);
         return state;
-    }
-    void write(JSONObject value) throws Exception {
+    }}
+    void write(JSONObject value) throws Exception { synchronized(LOCK) {
         NativeApi.validateOwnership(value);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,key(true));
@@ -56,9 +59,11 @@ final class NativeStore {
         FileOutputStream out = file.startWrite();
         try { out.write(1); out.write(iv); out.write(encrypted); file.finishWrite(out); }
         catch (Exception e) { file.failWrite(out); throw e; }
-    }
-    void clear() throws Exception {
+        NativeNotifications.due(context,value);
+    }}
+    void clear() throws Exception { synchronized(LOCK) {
+        NativeNotifications.cancelDue(context);
         file.delete();
         keyStore().deleteEntry(ALIAS);
-    }
+    }}
 }
