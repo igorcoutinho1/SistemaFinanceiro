@@ -22,7 +22,12 @@ final class NativeApi {
     }
     static final class MembershipFailure extends Exception {}
     static String uuid(String value) { return UUID.fromString(value).toString(); }
+    private final java.util.function.BooleanSupplier cancelled;
+    NativeApi(){this(()->false);}
+    NativeApi(java.util.function.BooleanSupplier cancelled){this.cancelled=cancelled;}
+    private void checkCancelled() throws java.io.IOException {if(cancelled.getAsBoolean())throw new java.io.IOException("Sync cancelled");}
     private String request(String path, String token, JSONObject body) throws Exception {
+        checkCancelled();
         HttpsURLConnection c = (HttpsURLConnection)new URL(HOST+path).openConnection();
         try {
             c.setInstanceFollowRedirects(false);
@@ -65,8 +70,8 @@ final class NativeApi {
             session=new JSONObject(request("/auth/v1/token?grant_type=refresh_token",null,new JSONObject().put("refresh_token",state.getString("refresh"))));
         } catch(HttpFailure e){if(e.status==400||e.status==401||e.status==403)throw new MembershipFailure();throw e;}
         updateSession(state,session);
-        // Persist rotated refresh token before requesting financial data.
-        store.write(state);
+        // Persist rotated refresh token before requesting financial data; do not emit stale reminders.
+        store.writeWithoutAlerts(state);
     }
     void synchronize(JSONObject state,NativeStore store) throws Exception {synchronize(state,store,null);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth) throws Exception {synchronize(state,store,requestedMonth,false);}
@@ -398,6 +403,7 @@ final class NativeApi {
         new java.math.BigDecimal(overview.getString("unassigned_pending"));
     }
     private void uploadReceipt(String path,String mime,byte[] bytes,String token) throws Exception {
+        checkCancelled();
         String ext=NativeInvoicePolicy.extension(mime,bytes);
         if(!path.matches("phase15-[0-9a-f-]{36}\\."+ext))throw new java.io.IOException("Invalid receipt path");
         HttpsURLConnection c=(HttpsURLConnection)new URL(HOST+"/storage/v1/object/receipts/"+path).openConnection();

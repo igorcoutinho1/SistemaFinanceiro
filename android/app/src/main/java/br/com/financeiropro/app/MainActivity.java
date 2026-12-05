@@ -21,7 +21,8 @@ import java.util.concurrent.Executors;
 /** Serialized local persistence and server synchronization. */
 public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService worker=NativeBackgroundSync.WORKER;
+    private long backgroundEpoch;
     private final NativeApi api=new NativeApi();
     private NativeStore store;
     private JSONObject state;
@@ -64,12 +65,21 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store=new NativeStore(this);
+        backgroundEpoch=NativeBackgroundSync.GATE.enter(this);
+        NativeBackgroundSync.schedule(this);
         android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
         if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screenReceiver,filter);
         NativeNotifications.schedule(this);
         worker.execute(()->NativeUpdater.cleanupInstalled(this));
         updater=new NativeUpdater(this,this::network,()->foreground&&!busy&&(dashboard==null||!dashboard.editing()));
         if(store.exists())showLocked();else showLogin("");
+    }
+    @Override protected void onStart(){
+        super.onStart();long observed=NativeBackgroundSync.GATE.enter(this);
+        if(observed!=backgroundEpoch){backgroundEpoch=observed;state=null;if(store.exists())lockSession();else showLogin("Entre para validar sua sessão.");}
+    }
+    @Override protected void onStop(){
+        NativeBackgroundSync.GATE.leave(this);NativeBackgroundSync.requestPending(this,state);super.onStop();
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;
@@ -91,7 +101,7 @@ public final class MainActivity extends Activity {
         });
     }
     @Override protected void onPause(){setPasswordVisible(false);foreground=false;if(unlocked)pausedAt=android.os.SystemClock.elapsedRealtime();handler.removeCallbacks(tick);super.onPause();}
-    @Override protected void onDestroy(){unregisterReceiver(screenReceiver);if(biometricSignal!=null)biometricSignal.cancel();handler.removeCallbacksAndMessages(null);worker.shutdown();if(updater!=null)updater.close();super.onDestroy();}
+    @Override protected void onDestroy(){unregisterReceiver(screenReceiver);if(biometricSignal!=null)biometricSignal.cancel();handler.removeCallbacksAndMessages(null);NativeBackgroundSync.GATE.remove(this);if(updater!=null)updater.close();super.onDestroy();}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private boolean network(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
@@ -199,7 +209,7 @@ public final class MainActivity extends Activity {
         if(busy||!deviceSecure())return;
         final long epoch=authEpoch;pausedAt=-1;screenOff=false;
         setBusy(true);worker.execute(()->{
-            try{JSONObject loaded=store.read();post(()->{state=loaded;setBusy(false);if(epoch!=authEpoch){lockSession();return;}relockRequired=false;screenOff=false;pausedAt=-1;unlocked=true;if(loaded.optBoolean("blocked")){showLogin("Valide novamente a mesma conta para recuperar a fila local.");}else if(network())sync();else showDashboard("Sem internet • última sincronização");});}
+            try{if(!store.exists()){post(()->{state=null;setBusy(false);showLogin("Entre para validar sua sessão.");});return;}JSONObject snapshot=store.read();final JSONObject loaded=NativeBackgroundSync.requiresLogin(this)?NativeBackgroundSync.blocked(snapshot):snapshot;post(()->{state=loaded;setBusy(false);if(epoch!=authEpoch){lockSession();return;}relockRequired=false;screenOff=false;pausedAt=-1;unlocked=true;if(loaded.optBoolean("blocked")){showLogin("Valide novamente a mesma conta para recuperar a fila local.");}else if(network())sync();else showDashboard("Sem internet • última sincronização");});}
             catch(Exception e){post(()->{setBusy(false);if(status!=null)status.setText("Não foi possível abrir os dados protegidos. Apague os dados locais e entre novamente.");});}
         });
     }
@@ -217,7 +227,7 @@ public final class MainActivity extends Activity {
                     if(!NativeIdentity.sameId(s.optString("user"),retained.optString("user")))throw new NativeApi.MembershipFailure();
                     s.put("group",retained.getString("group")).put("outbox",NativeQueue.items(retained));
                 }
-                api.synchronize(s,store);post(()->{state=s;unlocked=true;connected=true;lastAttempt=System.currentTimeMillis();setBusy(false);showDashboard("Sincronizado");});}
+                api.synchronize(s,store);NativeBackgroundSync.clearLoginFlag(this);post(()->{state=s;unlocked=true;connected=true;lastAttempt=System.currentTimeMillis();setBusy(false);showDashboard("Sincronizado");});}
             catch(Exception e){
                 if(NativeQueue.count(retained)==0)try{store.clear();}catch(Exception ignored){}
                 post(()->{setBusy(false);status.setText(NativeQueue.count(retained)>0?"Fila protegida. Entre com a mesma conta e família para recuperar os lançamentos.":e instanceof NativeApi.MembershipFailure?"Nenhuma família vinculada. Configure a conta na versão web.":"Não foi possível entrar. Confira sua conta, conexão e tente novamente.");});
@@ -225,7 +235,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void sync(){
-        if(busy||!unlocked||state==null)return;
+        if(!foreground||busy||!unlocked||state==null)return;
         if(!deviceSecure()){confirmLogout();return;}
         if(!network()){showDashboard("Sem internet • última sincronização");return;}
         lastAttempt=System.currentTimeMillis();setBusy(true);if(dashboard!=null)dashboard.setStatus("Sincronizando…");else if(status!=null)status.setText("Sincronizando…");
@@ -364,12 +374,13 @@ public final class MainActivity extends Activity {
             .setNegativeButton("Cancelar",null).setPositiveButton("Sair",(d,w)->{
                 JSONObject previous=state;setBusy(true);
                 worker.execute(()->{
+                    JSONObject logoutState=previous;try{if(store.exists())logoutState=store.read();}catch(Exception ignored){}
                     try{store.clear();}catch(Exception e){post(()->{setBusy(false);if(dashboard!=null)dashboard.setStatus("Não foi possível apagar a cópia local. Tente novamente.");else if(status!=null)status.setText("Não foi possível apagar a cópia local. Tente novamente.");});return;}
-                    if(previous!=null&&network())try{api.logout(previous);}catch(Exception ignored){}
+                    if(logoutState!=null&&network())try{api.logout(logoutState);}catch(Exception ignored){}
                     post(()->{state=null;unlocked=false;setBusy(false);showLogin("Sessão local encerrada.");});
                 });
             }).show();
     }
-    private void setBusy(boolean value){busy=value;if(authProgress!=null)authProgress.setVisibility(value?View.VISIBLE:View.GONE);if(email!=null)email.setEnabled(!value);if(password!=null)password.setEnabled(!value);if(passwordToggle!=null)passwordToggle.setEnabled(!value);if(dashboard!=null)dashboard.setBusy(value);if(action!=null)action.setEnabled(!value);if(logout!=null)logout.setEnabled(!value);}
+    private void setBusy(boolean value){busy=value;NativeBackgroundSync.GATE.busy(this,value);if(!value&&!foreground)NativeBackgroundSync.requestPending(this,state);if(authProgress!=null)authProgress.setVisibility(value?View.VISIBLE:View.GONE);if(email!=null)email.setEnabled(!value);if(password!=null)password.setEnabled(!value);if(passwordToggle!=null)passwordToggle.setEnabled(!value);if(dashboard!=null)dashboard.setBusy(value);if(action!=null)action.setEnabled(!value);if(logout!=null)logout.setEnabled(!value);}
     private void post(Runnable r){handler.post(()->{if(!isFinishing()&&!isDestroyed())r.run();});}
 }

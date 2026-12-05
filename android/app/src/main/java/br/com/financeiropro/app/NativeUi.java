@@ -740,6 +740,11 @@ final class NativeUi {
         delays.check(18000+MainActivity.lockDelay(a));delays.setOnCheckedChangeListener((g,id)->securityPrefs.edit().putInt("lock_delay",id-18000).apply());add(security,delays,4);
         label(security,"Ao apagar a tela, a sessão será bloqueada. Operações já salvas continuam na fila protegida.",12,muted,false,8);
         LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Compras no cartão, pagamentos de faturas e caixinhas também usam a fila protegida. Recorrências ainda serão incorporadas.",14,muted,false,0);
+        LinearLayout background=card(p,surface);label(background,"Sincronização em segundo plano",17,fg,true,8);
+        CheckBox autoSync=new CheckBox(a);autoSync.setText("Sincronizar automaticamente com o Supabase");autoSync.setTextColor(fg);autoSync.setChecked(NativeBackgroundSync.enabled(a));autoSync.setEnabled(available);add(background,autoSync,4);
+        TextView syncStatus=label(background,NativeBackgroundSync.status(a),13,muted,false,5);
+        autoSync.setOnCheckedChangeListener((b,on)->{if(!available||busy)return;NativeBackgroundSync.setEnabled(a,on);syncStatus.setText(on?"Agendamento solicitado ao Android":NativeBackgroundSync.status(a));});
+        label(background,"Consulta a cada 30 minutos, conforme conexão, bateria e disponibilidade do Android. Envia a fila já confirmada por você. Não desbloqueia a interface.",12,muted,false,8);
         LinearLayout alerts=card(p,surface);label(alerts,"Notificações e atualizações",17,fg,true,8);
         label(alerts,"Alertas nativos, sem nomes nem valores. As despesas usam a última cópia válida do mês.",13,muted,false,8);
         control(alerts,NativeNotifications.enabled(a)?"Configurar notificações do Android":"Permitir notificações",()->NativeNotifications.settings(a),true);

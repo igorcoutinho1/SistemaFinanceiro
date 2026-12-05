@@ -49,7 +49,9 @@ final class NativeStore {
         NativeApi.validateOwnership(state);
         return state;
     }}
-    void write(JSONObject value) throws Exception { synchronized(LOCK) {
+    void write(JSONObject value) throws Exception {write(value,true);}
+    void writeWithoutAlerts(JSONObject value) throws Exception {write(value,false);}
+    private void write(JSONObject value,boolean alerts) throws Exception { synchronized(LOCK) {
         NativeApi.validateOwnership(value);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,key(true));
@@ -59,11 +61,12 @@ final class NativeStore {
         FileOutputStream out = file.startWrite();
         try { out.write(1); out.write(iv); out.write(encrypted); file.finishWrite(out); }
         catch (Exception e) { file.failWrite(out); throw e; }
-        try{NativeNotifications.due(context,value);}catch(RuntimeException ignored){}
+        if(alerts)try{NativeNotifications.due(context,value);}catch(RuntimeException ignored){}
     }}
     void clear() throws Exception { synchronized(LOCK) {
         try{NativeNotifications.cancelDue(context);}catch(RuntimeException ignored){}
         file.delete();
         keyStore().deleteEntry(ALIAS);
+        NativeBackgroundSync.setEnabled(context,false);NativeBackgroundSync.clearLoginFlag(context);
     }}
 }
