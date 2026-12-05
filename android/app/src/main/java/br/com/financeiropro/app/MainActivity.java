@@ -86,7 +86,7 @@ public final class MainActivity extends Activity {
         super.onResume();foreground=true;
         if((unlocked||busy&&store.exists()&&!authPending)&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))lockSession();
         pausedAt=-1;screenOff=false;
-        handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.onResume();
+        handler.removeCallbacks(tick);handler.post(tick);if(updater!=null){updater.onResume();updater.check(false);}
     }
     static int lockDelay(android.content.Context c){return NativeAccessPolicy.delay(c.getSharedPreferences("native_security",0).getInt("lock_delay",30));}
     static boolean biometricEnabled(android.content.Context c){return c.getSharedPreferences("native_security",0).getBoolean("biometric",true);}
@@ -97,6 +97,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
+        if(request==1700){NativeNotifications.refreshUpdates(this);if(updater!=null)updater.check(false);}
         if(request==1700&&unlocked&&state!=null)worker.execute(()->{
             synchronized(NativeStore.LOCK){try{NativeNotifications.due(this,store.read());}catch(Exception ignored){}}
         });

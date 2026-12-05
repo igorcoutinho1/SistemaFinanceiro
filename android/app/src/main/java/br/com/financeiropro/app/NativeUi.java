@@ -753,7 +753,7 @@ final class NativeUi {
         dueEnabled.setOnCheckedChangeListener((b,on)->{alertPrefs.edit().putBoolean("due_enabled",on).apply();if(!on)NativeNotifications.cancelDue(a);});
         control(alerts,"Testar notificação do Android",()->NativeNotifications.test(a),false);
         CheckBox newVersions=new CheckBox(a);newVersions.setText("Avisar novas versões");newVersions.setTextColor(fg);newVersions.setChecked(alertPrefs.getBoolean("updates_enabled",true));add(alerts,newVersions,4);
-        newVersions.setOnCheckedChangeListener((b,on)->{alertPrefs.edit().putBoolean("updates_enabled",on).apply();if(!on)NativeNotifications.cancelUpdate(a);});
+        newVersions.setOnCheckedChangeListener((b,on)->NativeNotifications.setUpdateAlerts(a,on));
         JSONObject shared=identity==null?null:identity.optJSONObject("reminder_preferences");
         if(shared!=null){
             JSONObject pref=shared.optJSONObject("preferences");
@@ -779,9 +779,10 @@ final class NativeUi {
         income.setOnCheckedChangeListener((b,on)->alertPrefs.edit().putBoolean("income",on).apply());
         label(alerts,"Receitas previstas, permissão do Android, avisos de versão e Wi-Fi são configurações deste aparelho.",12,muted,false,6);
         CheckBox wifi=new CheckBox(a);wifi.setText("Baixar APK automaticamente via Wi-Fi não tarifado");wifi.setTextColor(fg);wifi.setChecked(NativeUpdater.autoWifi(a));add(alerts,wifi,4);
-        wifi.setOnCheckedChangeListener((b,on)->a.getSharedPreferences("native_updates",Context.MODE_PRIVATE).edit().putBoolean("auto_wifi",on).apply());
+        wifi.setOnCheckedChangeListener((b,on)->{a.getSharedPreferences("native_updates",Context.MODE_PRIVATE).edit().putBoolean("auto_wifi",on).apply();NativeNotifications.refreshUpdates(a);});
         label(alerts,"O Android confirma a instalação. Verificações periódicas podem atrasar.",12,muted,false,8);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
+        control(updates,"Diagnóstico de avisos de versão",()->new AlertDialog.Builder(a,dialogTheme()).setTitle("Diagnóstico de atualizações").setMessage(NativeUpdater.diagnostics(a)).setPositiveButton("OK",null).show(),false);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
     }
     private void openReminderPreferences(JSONObject pref){

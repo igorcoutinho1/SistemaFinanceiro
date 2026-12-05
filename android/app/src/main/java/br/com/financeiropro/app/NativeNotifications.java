@@ -10,7 +10,7 @@ import java.time.*;
 import org.json.*;
 
 final class NativeNotifications {
-    static final int JOB=1700, DUE=1701, UPDATE=1702;
+    static final int JOB=1700, DUE=1701, UPDATE=1702, UPDATE_JOB=1703, UPDATE_ONCE=1704;
     private static final String DUE_CHANNEL="finance_due", UPDATE_CHANNEL="app_updates";
     static void schedule(Context c) {
         NotificationManager nm=c.getSystemService(NotificationManager.class);
@@ -18,6 +18,41 @@ final class NativeNotifications {
         nm.createNotificationChannel(new NotificationChannel(UPDATE_CHANNEL,"Atualizações do aplicativo",NotificationManager.IMPORTANCE_DEFAULT));
         JobScheduler js=c.getSystemService(JobScheduler.class);
         if(js.getPendingJob(JOB)==null)js.schedule(new JobInfo.Builder(JOB,new ComponentName(c,NativeNotificationJob.class)).setPeriodic(30*60*1000L).setPersisted(true).build());
+        scheduleUpdates(c);
+    }
+    static boolean wantsUpdates(Context c){return c.getSharedPreferences("native_alert_settings",0).getBoolean("updates_enabled",true);}
+    private static JobInfo.Builder updateJob(Context c,int id){
+        return new JobInfo.Builder(id,new ComponentName(c,NativeUpdateJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true);
+    }
+    static void scheduleUpdates(Context c){
+        JobScheduler js=c.getSystemService(JobScheduler.class);
+        if(!wantsUpdates(c)&&!NativeUpdater.autoWifi(c)){js.cancel(UPDATE_JOB);js.cancel(UPDATE_ONCE);return;}
+        if(js.getPendingJob(UPDATE_JOB)==null)js.schedule(updateJob(c,UPDATE_JOB).setPeriodic(NativeUpdatePolicy.NORMAL).build());
+    }
+    static void refreshUpdates(Context c){
+        NativeUpdater.requestRecheck(c);
+        scheduleUpdates(c);
+        if(wantsUpdates(c)||NativeUpdater.autoWifi(c)){
+            JobScheduler js=c.getSystemService(JobScheduler.class);
+            if(js.getPendingJob(UPDATE_ONCE)==null)js.schedule(updateJob(c,UPDATE_ONCE).setMinimumLatency(1000L).build());
+        }
+    }
+    static void setUpdateAlerts(Context c,boolean on){
+        c.getSharedPreferences("native_alert_settings",0).edit().putBoolean("updates_enabled",on).apply();
+        if(!on){cancelUpdate(c);c.getSharedPreferences("native_alerts",0).edit().remove("update_code").remove("update_ready").apply();scheduleUpdates(c);}
+        else refreshUpdates(c);
+    }
+    static String updateDiagnostics(Context c){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        NotificationChannel channel=nm.getNotificationChannel(UPDATE_CHANNEL);
+        JobScheduler js=c.getSystemService(JobScheduler.class);
+        boolean scheduled=js.getPendingJob(UPDATE_JOB)!=null;
+        int code=c.getSharedPreferences("native_alerts",0).getInt("update_code",0);
+        return "Avisos de versão: "+(wantsUpdates(c)?"Ativados":"Desativados")
+            +"\nPermissão Android: "+(enabled(c)?"Permitida":"Bloqueada")
+            +"\nCanal de atualizações: "+(channel!=null&&channel.getImportance()!=NotificationManager.IMPORTANCE_NONE?"Ativo":"Bloqueado ou indisponível")
+            +"\nTarefa periódica com rede: "+(scheduled?"Agendada":"Não agendada")
+            +"\nÚltimo código de versão notificado: "+(code>0?String.valueOf(code):"Nenhum");
     }
     static boolean enabled(Context c) {
         return (Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
@@ -105,10 +140,10 @@ final class NativeNotifications {
         return shared==null?NativeReminderPolicy.matches(date,today,days,upcoming,sameDay,overdue):
             NativeReminderPolicy.shared(date,today,shared.optBoolean("due5"),shared.optBoolean("due3"),shared.optBoolean("due0"),shared.optBoolean("overdue"));
     }
-    static void update(Context c,int code,String name,boolean ready){
+    static synchronized void update(Context c,int code,String name,boolean ready){
         android.content.SharedPreferences prefs=c.getSharedPreferences("native_alerts",0);
-        if(!c.getSharedPreferences("native_alert_settings",0).getBoolean("updates_enabled",true))return;
-        if(code<=BuildConfig.VERSION_CODE||prefs.getInt("update_code",0)>code||(prefs.getInt("update_code",0)==code&&(!ready||prefs.getBoolean("update_ready",false))))return;
+        if(!wantsUpdates(c))return;
+        if(!NativeUpdatePolicy.shouldNotify(BuildConfig.VERSION_CODE,code,prefs.getInt("update_code",0),ready,prefs.getBoolean("update_ready",false)))return;
         if(notify(c,UPDATE_CHANNEL,UPDATE,"Financeiro PRO • "+(ready?"APK pronto":"Nova versão"),"Versão "+name+(ready?" baixada e verificada. Abra o aplicativo para instalar.":" disponível. Abra o aplicativo para atualizar.")))
             prefs.edit().putInt("update_code",code).putBoolean("update_ready",ready).apply();
     }

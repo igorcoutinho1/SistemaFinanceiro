@@ -15,11 +15,6 @@ public final class NativeNotificationJob extends JobService {
                     try{NativeNotifications.due(this,new NativeStore(this).read());}
                     catch(Exception e){NativeNotifications.cancelDue(this);}
                 }
-                ConnectivityManager cm=getSystemService(ConnectivityManager.class);
-                NetworkCapabilities nc=cm.getNetworkCapabilities(cm.getActiveNetwork());
-                if(nc!=null&&nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)&&!Thread.currentThread().isInterrupted()){
-                    try{NativeUpdater.checkInBackground(this);}catch(Exception ignored){}
-                }
             }finally{if(!Thread.currentThread().isInterrupted())jobFinished(params,false);}
         });
         return true;

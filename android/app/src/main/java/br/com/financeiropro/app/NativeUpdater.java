@@ -28,7 +28,8 @@ final class NativeUpdater {
     private static final String REPO="igorcoutinho1/SistemaFinanceiro";
     private static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=100";
     private static final String DOWNLOAD="https://github.com/"+REPO+"/releases/download/";
-    private static final long MAX_APK=100L*1024*1024, DAY=24L*60*60*1000;
+    private static final long MAX_APK=100L*1024*1024;
+    private static final java.util.concurrent.locks.ReentrantLock CHECK_LOCK=new java.util.concurrent.locks.ReentrantLock();
     private static final Object APK_LOCK=new Object();
     private static final class ChannelHttpFailure extends IOException {
         final int status;
@@ -53,18 +54,20 @@ final class NativeUpdater {
     private boolean showing(){return dialog!=null&&dialog.isShowing();}
     private void message(String title,String text){if(!alive()||!canShow.getAsBoolean())return;dialog=new AlertDialog.Builder(a).setTitle(title).setMessage(text).setPositiveButton("OK",null).show();}
     void check(boolean manual){
-        if(!alive()||working||showing()||!canShow.getAsBoolean())return;
+        if(!alive()||working||(manual&&(showing()||!canShow.getAsBoolean())))return;
         if(!network.getAsBoolean()){if(manual)message("Sem internet","Conecte-se para verificar atualizações.");return;}
-        android.content.SharedPreferences prefs=a.getSharedPreferences("native_updates",0);
-        long now=System.currentTimeMillis(),last=prefs.getLong("last_check",0);
-        if(!manual&&now>=last&&now-last<DAY)return;
-        // Rate-limit automatic attempts even when GitHub is temporarily unavailable.
-        prefs.edit().putLong("last_check",now).apply();
+        if(!manual){
+            if(!NativeNotifications.wantsUpdates(a)&&!autoWifi(a))return;
+            if(!automaticDue(a))return;
+            working=true;
+            worker.execute(()->{try{checkInBackground(a.getApplicationContext());}catch(Exception ignored){}finally{post(()->working=false);}});
+            return;
+        }
         working=true;
         if(manual)dialog=new AlertDialog.Builder(a).setTitle("Verificando atualizações").setMessage("Consultando o canal oficial do Financeiro PRO…").setCancelable(false).show();
         worker.execute(()->{
             try{
-                Release r=latest(a);
+                Release r=manualLookup(a);
                 try{if(r!=null)NativeNotifications.update(a,r.code,r.name,false);else NativeNotifications.cancelUpdate(a);}catch(RuntimeException ignored){}
                 post(()->{working=false;if(showing())dialog.dismiss();if(!canShow.getAsBoolean())return;
                     if(r==null){if(manual)message("Aplicativo atualizado","Nenhuma versão mais recente está disponível no canal beta.");return;}
@@ -82,14 +85,44 @@ final class NativeUpdater {
         NetworkCapabilities n=cm.getNetworkCapabilities(cm.getActiveNetwork());
         return n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
     }
+    private static android.content.SharedPreferences updatePrefs(Context c){return c.getSharedPreferences("native_updates",0);}
+    private static boolean automaticDue(Context c){
+        android.content.SharedPreferences p=updatePrefs(c);
+        return NativeUpdatePolicy.due(System.currentTimeMillis(),p.getLong("diagnostic_time",0),p.getBoolean("diagnostic_failed",false));
+    }
+    static void requestRecheck(Context c){updatePrefs(c).edit().remove("diagnostic_time").apply();}
+    private static void record(Context c,String status,boolean failed){
+        updatePrefs(c).edit().putLong("diagnostic_time",System.currentTimeMillis()).putString("diagnostic_status",status).putBoolean("diagnostic_failed",failed).apply();
+    }
+    private static Release lookup(Context c) throws Exception {
+        try{Release r=latest(c);record(c,r==null?"Nenhuma versão mais recente encontrada":"Versão disponível: "+r.name,false);return r;}
+        catch(Exception e){if(!Thread.currentThread().isInterrupted())record(c,explain(e),true);throw e;}
+    }
+    private static Release manualLookup(Context c) throws Exception {
+        CHECK_LOCK.lockInterruptibly();
+        try{return lookup(c);}finally{CHECK_LOCK.unlock();}
+    }
     static void checkInBackground(Context c) throws Exception {
-        Release r=latest(c);
+        if(!NativeNotifications.wantsUpdates(c)&&!autoWifi(c))return;
+        if(!CHECK_LOCK.tryLock())return;
+        Release r;
+        try{
+            if(!automaticDue(c)||Thread.currentThread().isInterrupted())return;
+            r=lookup(c);
+        }finally{CHECK_LOCK.unlock();}
+        if(Thread.currentThread().isInterrupted())return;
         if(r==null){NativeNotifications.cancelUpdate(c);return;}
         try{NativeNotifications.update(c,r.code,r.name,false);}catch(RuntimeException ignored){}
         if(autoWifi(c)&&wifi(c)&&!Thread.currentThread().isInterrupted()){
-            obtain(c,r,true);
-            NativeNotifications.update(c,r.code,r.name,true);
+            try{obtain(c,r,true);NativeNotifications.update(c,r.code,r.name,true);}
+            catch(Exception e){if(!Thread.currentThread().isInterrupted())record(c,"Versão "+r.name+" encontrada; download automático pendente",true);throw e;}
         }
+    }
+    static String diagnostics(Context c){
+        android.content.SharedPreferences p=updatePrefs(c);
+        long time=p.getLong("diagnostic_time",0);
+        String date=time<=0?"Ainda não registrada":java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,new Locale("pt","BR")).format(new Date(time));
+        return "Última consulta: "+date+"\nResultado: "+p.getString("diagnostic_status","Sem consulta registrada")+"\n"+NativeNotifications.updateDiagnostics(c);
     }
     static void cleanupInstalled(Context c){
         synchronized(APK_LOCK){
@@ -183,7 +216,7 @@ final class NativeUpdater {
     }
     private static String read(String url,int limit) throws Exception {
         HttpsURLConnection c=open(url);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>limit)throw new IOException("Response limit");out.write(b,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);
+            byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");if(out.size()+n>limit)throw new IOException("Response limit");out.write(b,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);
         }finally{c.disconnect();}
     }
     private void download(Release r){
