@@ -28,6 +28,7 @@ public final class MainActivity extends Activity {
     private JSONObject state;
     private boolean unlocked,busy,foreground,onlineLast,connected;
     private long lastAttempt,pausedAt=-1,authEpoch;
+    private int syncFailures;
     private boolean relockRequired,screenOff,authPending;
     private android.os.CancellationSignal biometricSignal;
     private final android.content.BroadcastReceiver screenReceiver=new android.content.BroadcastReceiver(){
@@ -55,7 +56,7 @@ public final class MainActivity extends Activity {
         }
         if(unlocked&&state!=null&&!busy&&(dashboard==null||!dashboard.editing())){
             if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())&&!now)showDashboard("Acesso offline expirado. Conecte-se para validar sua família.");
-            else if(now&&(!onlineLast||System.currentTimeMillis()-lastAttempt>=60000))sync();
+            else if(now&&(!onlineLast||NativeSyncPolicy.due(android.os.SystemClock.elapsedRealtime(),lastAttempt,NativeBackgroundSync.hasPending(state),syncFailures)))sync();
             else if(!now&&onlineLast)showDashboard("Sem internet • dados da última sincronização");
         }
         onlineLast=now;
@@ -227,7 +228,7 @@ public final class MainActivity extends Activity {
                     if(!NativeIdentity.sameId(s.optString("user"),retained.optString("user")))throw new NativeApi.MembershipFailure();
                     s.put("group",retained.getString("group")).put("outbox",NativeQueue.items(retained));
                 }
-                api.synchronize(s,store);NativeBackgroundSync.clearLoginFlag(this);post(()->{state=s;unlocked=true;connected=true;lastAttempt=System.currentTimeMillis();setBusy(false);showDashboard("Sincronizado");});}
+                api.synchronize(s,store);NativeBackgroundSync.clearLoginFlag(this);post(()->{state=s;unlocked=true;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});}
             catch(Exception e){
                 if(NativeQueue.count(retained)==0)try{store.clear();}catch(Exception ignored){}
                 post(()->{setBusy(false);status.setText(NativeQueue.count(retained)>0?"Fila protegida. Entre com a mesma conta e família para recuperar os lançamentos.":e instanceof NativeApi.MembershipFailure?"Nenhuma família vinculada. Configure a conta na versão web.":"Não foi possível entrar. Confira sua conta, conexão e tente novamente.");});
@@ -238,7 +239,7 @@ public final class MainActivity extends Activity {
         if(!foreground||busy||!unlocked||state==null)return;
         if(!deviceSecure()){confirmLogout();return;}
         if(!network()){showDashboard("Sem internet • última sincronização");return;}
-        lastAttempt=System.currentTimeMillis();setBusy(true);if(dashboard!=null)dashboard.setStatus("Sincronizando…");else if(status!=null)status.setText("Sincronizando…");
+        lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(true);if(dashboard!=null)dashboard.setStatus("Sincronizando…");else if(status!=null)status.setText("Sincronizando…");
         JSONObject current=state;
         String requestedMonth=dashboard==null?null:dashboard.requestedCalendarMonth();
         boolean intelligenceRequested=dashboard!=null&&dashboard.intelligenceRequested();
@@ -246,21 +247,21 @@ public final class MainActivity extends Activity {
             try{
                 // Mutate a private copy, never the UI's current snapshot.
                 JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested);
-                post(()->{state=next;connected=true;setBusy(false);showDashboard("Sincronizado");});
+                post(()->{state=next;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));
                 if(revoked){
                     if(NativeQueue.count(current)>0){
-                        JSONObject blocked=current;
-                        try{blocked=new JSONObject(current.toString());blocked.put("blocked",true).put("validated",0).put("rows",new JSONArray());blocked.remove("access");blocked.remove("refresh");blocked.remove("account_email");blocked.remove("wallets");blocked.remove("cards");blocked.remove("invoices");blocked.remove("goals");blocked.remove("calendar");blocked.remove("intelligence");blocked.remove("reminder_preferences");blocked.remove("label");store.write(blocked);}catch(Exception ignored){}
+                        NativeBackgroundSync.revoke(this,store,current);
+                        JSONObject blocked=current;try{blocked=NativeBackgroundSync.blocked(current);}catch(Exception ignored){}
                         JSONObject protectedState=blocked;
                         post(()->{state=protectedState;setBusy(false);showLogin("Sessão ou vínculo alterado. Fila local preservada; entre com a mesma conta.");});
-                    }else{try{store.clear();}catch(Exception ignored){}post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
+                    }else{NativeBackgroundSync.revoke(this,store,current);post(()->{state=null;setBusy(false);showLogin("Sessão ou vínculo alterado. Entre novamente.");});}
                 }
                 else{
                     // If refresh rotated the token, recover the atomically persisted state.
                     JSONObject saved=current;try{saved=store.read();}catch(Exception ignored){}
-                    JSONObject retained=saved;post(()->{state=retained;connected=false;setBusy(false);showDashboard("Sem sincronização • tente novamente quando houver conexão");});
+                    JSONObject retained=saved;post(()->{state=retained;connected=false;syncFailures=Math.min(10,syncFailures+1);lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sem sincronização • nova tentativa automática");});
                 }
             }
         });

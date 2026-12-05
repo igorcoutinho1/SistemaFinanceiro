@@ -21,8 +21,6 @@ public final class NativeFinancialSyncJob extends JobService {
             boolean retry=false,entered=false;
             try{
                 if(run.stopped.get()||!NativeBackgroundSync.enabled(this))return;
-                if(!NativeBackgroundSync.GATE.beginBackground()){retry=params.getJobId()==NativeBackgroundSync.PENDING;return;}
-                entered=true;
                 NativeStore store=new NativeStore(this);
                 if(!store.exists())return;
                 JSONObject current=store.read();
@@ -30,10 +28,15 @@ public final class NativeFinancialSyncJob extends JobService {
                 ConnectivityManager cm=getSystemService(ConnectivityManager.class);
                 NetworkCapabilities nc=cm.getNetworkCapabilities(cm.getActiveNetwork());
                 if(nc==null||!nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)){retry=true;return;}
+                boolean pending=NativeBackgroundSync.hasPending(current);
+                if(!pending&&(params.getJobId()==NativeBackgroundSync.PENDING||NativeSyncPolicy.recentlyValidated(System.currentTimeMillis(),current.optLong("validated"))))return;
+                if(!NativeBackgroundSync.GATE.beginBackground()){retry=params.getJobId()==NativeBackgroundSync.PENDING;return;}
+                entered=true;
                 try{
                     JSONObject next=new JSONObject(current.toString());
                     new NativeApi(()->run.stopped.get()||!NativeBackgroundSync.enabled(this)||!getSystemService(android.app.KeyguardManager.class).isDeviceSecure()).synchronize(next,store);
-                    NativeBackgroundSync.status(this,"Última execução concluída");
+                    NativeBackgroundSync.status(this,"Concluída em "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,new java.util.Locale("pt","BR")).format(new java.util.Date()));
+                    retry=params.getJobId()==NativeBackgroundSync.PENDING&&NativeBackgroundSync.hasPending(next);
                 }catch(Exception e){
                     if(NativeBackgroundSync.revoked(e))NativeBackgroundSync.revoke(this,store,current);
                     else if(!run.stopped.get()){NativeBackgroundSync.status(this,"Sincronização pendente • nova tentativa automática");retry=true;}

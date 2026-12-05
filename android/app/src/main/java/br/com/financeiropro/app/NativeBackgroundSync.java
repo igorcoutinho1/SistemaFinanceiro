@@ -38,11 +38,13 @@ final class NativeBackgroundSync {
     }
     static void requestPending(Context c,JSONObject state){
         if(!enabled(c)||state==null||state.optBoolean("blocked"))return;
-        JSONArray q=NativeQueue.items(state);boolean pending=false;
-        for(int i=0;i<q.length();i++){JSONObject item=q.optJSONObject(i);if(item!=null&&!NativeMutationPolicy.terminal(item.optString("result"))){pending=true;break;}}
-        if(!pending)return;
+        if(!hasPending(state))return;
         JobScheduler js=c.getSystemService(JobScheduler.class);
         if(js.getPendingJob(PENDING)==null)js.schedule(builder(c,PENDING).setMinimumLatency(10000L).setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
+    }
+    static boolean hasPending(JSONObject state){
+        JSONArray q=NativeQueue.items(state);
+        for(int i=0;i<q.length();i++){JSONObject item=q.optJSONObject(i);if(item!=null&&!NativeMutationPolicy.terminal(item.optString("result")))return true;}return false;
     }
     static boolean eligible(Context c,JSONObject state){
         return enabled(c)&&!requiresLogin(c)&&c.getSystemService(KeyguardManager.class).isDeviceSecure()
@@ -54,7 +56,7 @@ final class NativeBackgroundSync {
     }
     static JSONObject blocked(JSONObject current) throws Exception {
         JSONObject result=new JSONObject(current.toString()).put("blocked",true).put("validated",0).put("rows",new JSONArray());
-        for(String key:new String[]{"access","refresh","account_email","wallets","cards","invoices","goals","calendar","intelligence","reminder_preferences","label"})result.remove(key);
+        for(String key:new String[]{"access","refresh","account_email","wallets","cards","invoices","goals","calendar","intelligence","reminder_preferences","reminder_boundary","label"})result.remove(key);
         return result;
     }
     static void revoke(Context c,NativeStore store,JSONObject current){

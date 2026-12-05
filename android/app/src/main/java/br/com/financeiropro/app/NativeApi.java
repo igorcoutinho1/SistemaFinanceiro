@@ -87,7 +87,7 @@ final class NativeApi {
         validateOwnership(state);
         // Revalidate the original owner and group before any financial write.
         JSONArray remaining=flushQueue(state,token);
-        LocalDate start=LocalDate.now(ZoneId.of("America/Sao_Paulo")).withDayOfMonth(1);
+        LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));LocalDate start=today.withDayOfMonth(1);
         JSONArray rows=new JSONArray();
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(int offset=0;;offset+=200){
@@ -149,6 +149,14 @@ final class NativeApi {
         catch(MembershipFailure ex){throw ex;}
         catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;if(ex.status==404)state.remove("reminder_preferences");}
         catch(Exception ex){/* Keep the last validated preference snapshot on transient errors. */}
+        state.remove("reminder_boundary");
+        if(NativeSyncPolicy.boundary(today)){
+            try{state.put("reminder_boundary",readReminderBoundary(group,token,today));}
+            catch(MembershipFailure ex){throw ex;}
+            catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;}
+            catch(Exception ex){checkCancelled();}
+        }
+        checkCancelled();
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
@@ -159,6 +167,34 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONObject readReminderBoundary(String group,String token,LocalDate today) throws Exception {
+        LocalDate start=today.withDayOfMonth(1),from=today.getDayOfMonth()==1?today.minusDays(1):start.plusMonths(1),to=today.getDayOfMonth()==1?start:today.plusDays(6);
+        JSONArray rows=new JSONArray();
+        for(int offset=0;;offset+=200){
+            JSONArray page=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,type,status,due_date,card_id,card_reference_date"
+                +"&financial_group_id=eq."+group+"&type=eq.expense&status=eq.pending&due_date=gte."+from+"&due_date=lt."+to
+                +"&order=due_date.asc,id.asc&limit=200&offset="+offset,token,null));
+            for(int i=0;i<page.length();i++)rows.put(page.getJSONObject(i));
+            if(page.length()<200)break;
+            if(offset>=800)throw new java.io.IOException("Reminder boundary limit");
+        }
+        JSONObject result=new JSONObject().put("group",group).put("day",today.toString()).put("rows",rows);
+        validateReminderBoundary(result,group);
+        return result;
+    }
+    private static void validateReminderBoundary(JSONObject snapshot,String group) throws Exception {
+        if(!NativeIdentity.sameId(group,snapshot.optString("group")))throw new MembershipFailure();
+        LocalDate today=LocalDate.parse(snapshot.getString("day")),start=today.withDayOfMonth(1);
+        if(!NativeSyncPolicy.boundary(today))throw new java.io.IOException("Invalid reminder day");
+        JSONArray rows=snapshot.getJSONArray("rows");if(rows.length()>1000)throw new java.io.IOException("Reminder boundary limit");
+        java.util.HashSet<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if(!NativeIdentity.sameId(group,row.optString("financial_group_id")))throw new MembershipFailure();
+            LocalDate date=LocalDate.parse(row.getString("due_date"));
+            if(!ids.add(row.getString("id"))||!"expense".equals(row.optString("type"))||!"pending".equals(row.optString("status"))||date.isBefore(today.minusDays(1))||date.isAfter(today.plusDays(5))||date.withDayOfMonth(1).equals(start))throw new java.io.IOException("Invalid reminder row");
+        }
     }
     private JSONObject readReminderPreferences(String token,String user,JSONObject payload) throws Exception {
         JSONObject response=new JSONObject(request("/rest/v1/rpc/android_reminder_preferences",token,payload));
@@ -361,7 +397,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences"))throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -370,6 +406,7 @@ final class NativeApi {
         JSONObject invoices=state.optJSONObject("invoices");if(invoices!=null)validateInvoices(invoices,group);
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
         JSONObject intelligence=state.optJSONObject("intelligence");if(intelligence!=null)validateIntelligence(intelligence,group);
+        JSONObject boundary=state.optJSONObject("reminder_boundary");if(boundary!=null)validateReminderBoundary(boundary,group);
         JSONObject preferences=state.optJSONObject("reminder_preferences");if(preferences!=null)validateReminderPreferences(preferences,user);
         JSONObject calendar=state.optJSONObject("calendar");
         if(calendar!=null){

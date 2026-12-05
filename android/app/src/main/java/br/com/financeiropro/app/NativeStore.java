@@ -64,7 +64,7 @@ final class NativeStore {
         if(alerts)try{NativeNotifications.due(context,value);}catch(RuntimeException ignored){}
     }}
     void clear() throws Exception { synchronized(LOCK) {
-        try{NativeNotifications.cancelDue(context);}catch(RuntimeException ignored){}
+        try{NativeNotifications.resetDue(context);}catch(RuntimeException ignored){}
         file.delete();
         keyStore().deleteEntry(ALIAS);
         NativeBackgroundSync.setEnabled(context,false);NativeBackgroundSync.clearLoginFlag(context);

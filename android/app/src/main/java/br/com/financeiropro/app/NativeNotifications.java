@@ -37,7 +37,9 @@ final class NativeNotifications {
     }
     static void cancelDue(Context c) {
         c.getSystemService(NotificationManager.class).cancel(DUE);
-        c.getSharedPreferences("native_alerts",0).edit().remove("due_day").apply();
+    }
+    static void resetDue(Context c){
+        cancelDue(c);c.getSharedPreferences("native_alerts",0).edit().remove("due_day").apply();
     }
     static void cancelUpdate(Context c) {c.getSystemService(NotificationManager.class).cancel(UPDATE);}
     private static boolean notify(Context c,String channel,int id,String title,String message){
@@ -55,7 +57,7 @@ final class NativeNotifications {
     }
     static void due(Context c,JSONObject state){
         // Called under the shared store lock. No names, values or account identifiers in notifications.
-        if(!c.getSystemService(KeyguardManager.class).isDeviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())){cancelDue(c);return;}
+        if(NativeBackgroundSync.requiresLogin(c)||!c.getSystemService(KeyguardManager.class).isDeviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())){cancelDue(c);return;}
         ZonedDateTime now=ZonedDateTime.now(ZoneId.of("America/Sao_Paulo"));LocalDate today=now.toLocalDate();
         if(!today.withDayOfMonth(1).toString().equals(state.optString("month"))){cancelDue(c);return;}
         android.content.SharedPreferences settings=c.getSharedPreferences("native_alert_settings",0);
@@ -76,6 +78,14 @@ final class NativeNotifications {
                     else pending=true;
                 }
             }catch(Exception ignored){}
+        }
+        JSONObject boundary=state.optJSONObject("reminder_boundary");
+        JSONArray extra=boundary!=null&&today.toString().equals(boundary.optString("day"))?boundary.optJSONArray("rows"):null;
+        if(extra!=null)for(int i=0;i<extra.length();i++){
+            JSONObject r=extra.optJSONObject(i);if(r==null||!"pending".equals(r.optString("status")))continue;
+            try{if(matches(LocalDate.parse(r.getString("due_date")),today,days,upcoming,sameDay,overdue,shared)){
+                if(!r.isNull("card_id")&&!r.isNull("card_reference_date")){if(invoiceEnabled)invoice=true;}else pending=true;
+            }}catch(Exception ignored){}
         }
         JSONObject invoiceData=state.optJSONObject("invoices");
         JSONArray invoiceRows=invoiceData==null||invoiceData.optBoolean("overflow")?null:invoiceData.optJSONArray("rows");

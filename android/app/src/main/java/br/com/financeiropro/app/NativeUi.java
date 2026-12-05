@@ -744,7 +744,7 @@ final class NativeUi {
         CheckBox autoSync=new CheckBox(a);autoSync.setText("Sincronizar automaticamente com o Supabase");autoSync.setTextColor(fg);autoSync.setChecked(NativeBackgroundSync.enabled(a));autoSync.setEnabled(available);add(background,autoSync,4);
         TextView syncStatus=label(background,NativeBackgroundSync.status(a),13,muted,false,5);
         autoSync.setOnCheckedChangeListener((b,on)->{if(!available||busy)return;NativeBackgroundSync.setEnabled(a,on);syncStatus.setText(on?"Agendamento solicitado ao Android":NativeBackgroundSync.status(a));});
-        label(background,"Consulta a cada 30 minutos, conforme conexão, bateria e disponibilidade do Android. Envia a fila já confirmada por você. Não desbloqueia a interface.",12,muted,false,8);
+        label(background,"Consulta em segundo plano a cada 30 minutos, sujeita ao Android. Com o app aberto: a cada 3 minutos sem pendências, ou 30 segundos com fila. Falhas consecutivas aumentam o intervalo. A sincronização manual continua disponível.",12,muted,false,8);
         LinearLayout alerts=card(p,surface);label(alerts,"Notificações e atualizações",17,fg,true,8);
         label(alerts,"Alertas nativos, sem nomes nem valores. As despesas usam a última cópia válida do mês.",13,muted,false,8);
         control(alerts,NativeNotifications.enabled(a)?"Configurar notificações do Android":"Permitir notificações",()->NativeNotifications.settings(a),true);
