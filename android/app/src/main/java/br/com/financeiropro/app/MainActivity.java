@@ -245,10 +245,11 @@ public final class MainActivity extends Activity {
         String requestedMonth=dashboard==null?null:dashboard.requestedCalendarMonth();
         boolean intelligenceRequested=dashboard!=null&&dashboard.intelligenceRequested();
         int recurringPage=dashboard==null?-1:dashboard.requestedRecurringPage();
+        JSONObject historyRequest=dashboard==null?null:dashboard.requestedHistory();
         worker.execute(()->{
             try{
                 // Mutate a private copy, never the UI's current snapshot.
-                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested,recurringPage);
+                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest);
                 post(()->{state=next;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));

@@ -27,7 +27,7 @@ final class NativeNotifications {
     static void scheduleUpdates(Context c){
         JobScheduler js=c.getSystemService(JobScheduler.class);
         if(!wantsUpdates(c)&&!NativeUpdater.autoWifi(c)){js.cancel(UPDATE_JOB);js.cancel(UPDATE_ONCE);return;}
-        if(js.getPendingJob(UPDATE_JOB)==null)js.schedule(updateJob(c,UPDATE_JOB).setPeriodic(NativeUpdatePolicy.NORMAL).build());
+        if(js.getPendingJob(UPDATE_JOB)==null){int result=js.schedule(updateJob(c,UPDATE_JOB).setPeriodic(NativeUpdatePolicy.NORMAL).build());c.getSharedPreferences("native_updates",0).edit().putString("schedule_result",result==JobScheduler.RESULT_SUCCESS?"Aceito pelo Android":"Recusado pelo Android").apply();}
     }
     static void refreshUpdates(Context c){
         NativeUpdater.requestRecheck(c);
@@ -52,6 +52,8 @@ final class NativeNotifications {
             +"\nPermissão Android: "+(enabled(c)?"Permitida":"Bloqueada")
             +"\nCanal de atualizações: "+(channel!=null&&channel.getImportance()!=NotificationManager.IMPORTANCE_NONE?"Ativo":"Bloqueado ou indisponível")
             +"\nTarefa periódica com rede: "+(scheduled?"Agendada":"Não agendada")
+            +"\nAgendamento: "+c.getSharedPreferences("native_updates",0).getString("schedule_result","Sem registro")
+            +"\nÚltima execução do serviço: "+c.getSharedPreferences("native_updates",0).getString("job_status","Ainda não registrada")
             +"\nÚltimo código de versão notificado: "+(code>0?String.valueOf(code):"Nenhum");
     }
     static boolean enabled(Context c) {

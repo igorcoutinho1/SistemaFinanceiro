@@ -56,7 +56,7 @@ final class NativeBackgroundSync {
     }
     static JSONObject blocked(JSONObject current) throws Exception {
         JSONObject result=new JSONObject(current.toString()).put("blocked",true).put("validated",0).put("rows",new JSONArray());
-        for(String key:new String[]{"access","refresh","account_email","wallets","cards","invoices","goals","calendar","intelligence","reminder_preferences","reminder_boundary","recurring","label"})result.remove(key);
+        for(String key:new String[]{"access","refresh","account_email","wallets","cards","invoices","goals","calendar","intelligence","reminder_preferences","reminder_boundary","recurring","history","label"})result.remove(key);
         return result;
     }
     static void revoke(Context c,NativeStore store,JSONObject current){

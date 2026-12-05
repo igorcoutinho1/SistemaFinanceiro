@@ -44,6 +44,7 @@ final class NativeUi {
     private final BudgetSaver reminderSaver;
     private final BudgetSaver recurringSaver;
     private boolean recurringOpen=false;private int recurringPage=0;
+    private boolean historyOpen=false;private int historyPage=0;private String historyTerm="",historyType="all",historyStatus="all";
     interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final GoalSaver goalSaver;private JSONObject goalData;private boolean goalsOpen=false,calendarOpen=false;private java.time.YearMonth calendarMonth=java.time.YearMonth.now(java.time.ZoneId.of("America/Sao_Paulo"));private LocalDate calendarDay=LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));private String calendarKind="all",calendarStatus="all",calendarWallet=null,calendarCategory=null;private int goalPage=0;
     private final InvoiceSaver invoiceSaver;private JSONObject invoiceData;private android.net.Uri selectedReceipt;private TextView receiptLabel;
@@ -128,14 +129,14 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;recurringOpen=false;recurringPage=0;calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;recurringOpen=false;recurringPage=0;historyOpen=false;historyPage=0;historyTerm="";historyType="all";historyStatus="all";calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","")+"|"+state.optString("recurring","");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","")+"|"+state.optString("recurring","")+"|"+state.optString("history","");
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -151,7 +152,8 @@ final class NativeUi {
     private String money(BigDecimal n){return currency.format(n);}
     private String date(String d){try{return LocalDate.parse(d).format(DateTimeFormatter.ofPattern("dd/MM/yyyy",BR));}catch(Exception e){return d;}}
     private void navigate(int tab){
-        if(tab==selected&&!goalsOpen&&!calendarOpen&&!recurringOpen)return;
+        if(tab==selected&&!goalsOpen&&!calendarOpen&&!recurringOpen&&!historyOpen)return;
+        historyOpen=false;
         recurringOpen=false;
         calendarOpen=false;
         goalsOpen=false;
@@ -159,11 +161,12 @@ final class NativeUi {
         View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
         selected=tab;render();if(tab==3&&available&&!busy)sync.run();
     }
-    boolean goHome(){if(recurringOpen){recurringOpen=false;render();return true;}if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
+    boolean goHome(){if(historyOpen){historyOpen=false;render();return true;}if(recurringOpen){recurringOpen=false;render();return true;}if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
         for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        if(historyOpen&&available){history(scrollBody());return;}
         if(recurringOpen&&available){recurring(scrollBody());return;}
         if(calendarOpen&&available){calendar(scrollBody());return;}
         if(goalsOpen&&available){goals(scrollBody());return;}
@@ -238,7 +241,7 @@ final class NativeUi {
     }
     private void transactions(){
         LinearLayout controls=column();controls.setPadding(dp(16),dp(12),dp(16),dp(4));add(body,controls,0);
-        label(controls,"Lançamentos",23,fg,true,6);control(controls,"+ Novo lançamento",this::chooseEntry,true);
+        label(controls,"Lançamentos",23,fg,true,6);control(controls,"+ Novo lançamento",this::chooseEntry,true);control(controls,"Pesquisar histórico completo",this::openHistory,false);
         EditText search=new EditText(a);search.setSingleLine(true);search.setInputType(InputType.TYPE_CLASS_TEXT);search.setHint("Buscar título, categoria ou carteira");search.setTextSize(15);search.setTextColor(fg);search.setHintTextColor(muted);search.setText(query);search.setBackground(shape(surface,12,true));pad(search,12);search.setSaveEnabled(false);add(controls,search,8);
         Spinner spinner=new Spinner(a);spinner.setContentDescription("Filtrar lançamentos");spinner.setBackground(shape(surface,12,true));spinner.setMinimumHeight(dp(48));ArrayAdapter<String> filters=new ArrayAdapter<String>(a,android.R.layout.simple_spinner_item,FILTERS){
             @Override public View getView(int pos,View v,android.view.ViewGroup p){TextView t=(TextView)super.getView(pos,v,p);t.setTextColor(fg);t.setPadding(dp(12),dp(8),dp(12),dp(8));return t;}
@@ -727,7 +730,7 @@ final class NativeUi {
     }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
-        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);control(p,"Despesas recorrentes",this::openRecurring,true);}
+        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);control(p,"Despesas recorrentes",this::openRecurring,true);control(p,"Histórico de lançamentos",this::openHistory,true);}
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
         if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
@@ -788,6 +791,79 @@ final class NativeUi {
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(updates,"Diagnóstico de avisos de versão",()->new AlertDialog.Builder(a,dialogTheme()).setTitle("Diagnóstico de atualizações").setMessage(NativeUpdater.diagnostics(a)).setPositiveButton("OK",null).show(),false);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
+    }
+    JSONObject requestedHistory(){
+        if(!available||!historyOpen)return null;
+        try{return new JSONObject().put("term",historyTerm).put("type",historyType).put("status",historyStatus).put("page",historyPage);}catch(JSONException e){return null;}
+    }
+    private void openHistory(){
+        if(!available||busy||editing())return;
+        if(detail!=null){detail.dismiss();detail=null;}
+        recurringOpen=false;calendarOpen=false;goalsOpen=false;historyOpen=true;
+        JSONObject cached=identity==null?null:identity.optJSONObject("history");
+        if(cached!=null){historyTerm=cached.optString("term");historyType=cached.optString("type","all");historyStatus=cached.optString("status","all");historyPage=cached.optInt("page");}
+        else{historyTerm="";historyType="all";historyStatus="all";historyPage=0;}
+        render();sync.run();
+    }
+    private void historyPage(int page){
+        if(busy||editing()||page<0||page>NativeHistoryPolicy.MAX_PAGE)return;
+        historyPage=page;render();sync.run();
+    }
+    private void historyFilters(){
+        if(!available||busy||editing())return;
+        ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
+        EditText term=entryField(form,"Descrição, categoria, carteira, autor ou valor",InputType.TYPE_CLASS_TEXT,200);term.setText(historyTerm);
+        String[] types={"all","income","expense"},statuses={"all","paid","pending"};
+        Spinner type=entrySelect(form,"Tipo",new String[]{"Todos","Receitas","Despesas"}),status=entrySelect(form,"Situação",new String[]{"Todos","Liquidados","Pendentes"});
+        type.setSelection(Arrays.asList(types).indexOf(historyType));status.setSelection(Arrays.asList(statuses).indexOf(historyStatus));
+        label(form,"Ex.: Internet, Alimentação, nome do integrante ou R$ 119,90. A pesquisa consulta todos os meses.",13,muted,false,8);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Filtros do histórico").setView(view).setNegativeButton("Cancelar",null).setNeutralButton("Limpar",null).setPositiveButton("Pesquisar",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{term.setText("");type.setSelection(0);status.setSelection(0);});
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(busy)return;historyTerm=NativeHistoryPolicy.term(term.getText().toString());historyType=types[type.getSelectedItemPosition()];historyStatus=statuses[status.getSelectedItemPosition()];historyPage=0;dialog.dismiss();render();sync.run();});
+    }
+    private boolean historyMatches(JSONObject snapshot){
+        return snapshot!=null&&historyPage==snapshot.optInt("page",-1)&&historyTerm.equals(snapshot.optString("term"))&&historyType.equals(snapshot.optString("type"))&&historyStatus.equals(snapshot.optString("status"));
+    }
+    private void history(LinearLayout p){
+        label(p,"Histórico de lançamentos",23,fg,true,6);
+        label(p,"Pesquisa familiar em todos os períodos • 50 registros por página",13,muted,false,8);
+        control(p,"Voltar",()->{historyOpen=false;render();},false);
+        control(p,"Pesquisar e filtrar",this::historyFilters,true);
+        String type="income".equals(historyType)?"Receitas":"expense".equals(historyType)?"Despesas":"Todos os tipos";
+        String status="paid".equals(historyStatus)?"Liquidados":"pending".equals(historyStatus)?"Pendentes":"Todas as situações";
+        label(p,(historyTerm.isEmpty()?"Sem termo":historyTerm)+" • "+type+" • "+status,13,fg,false,6);
+        control(p,"Atualizar resultados",sync,false);
+        JSONObject snapshot=identity==null?null:identity.optJSONObject("history");
+        if(!historyMatches(snapshot)){label(p,"Resultados ainda não disponíveis. Conecte-se e atualize; a pesquisa usa a função existente da Fase 16.",14,muted,false,8);if(historyPage>0)control(p,"Página anterior",()->historyPage(historyPage-1),false);return;}
+        JSONArray data=snapshot.optJSONArray("rows");
+        label(p,"Consulta: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(snapshot.optLong("loaded"))),12,muted,false,5);
+        label(p,data.length()+" lançamento(s) nesta página • Página "+(historyPage+1),14,fg,true,6);
+        if(data.length()==0)label(p,"Nenhum lançamento encontrado.",15,muted,false,8);
+        for(int i=0;i<data.length();i++){
+            JSONObject item=data.optJSONObject(i);LinearLayout c=card(p,surface);
+            String kind="income".equals(item.optString("type"))?"Receita":"expense".equals(item.optString("type"))?"Despesa":item.optString("type");
+            String situation="paid".equals(item.optString("status"))?"Liquidado":"pending".equals(item.optString("status"))?"Pendente":item.optString("status");
+            label(c,item.optString("title","Lançamento"),17,fg,true,5);
+            label(c,money(decimal(item,"amount"))+" • "+kind,16,"income".equals(item.optString("type"))?green:red,true,5);
+            label(c,(item.isNull("due_date")?"Sem vencimento":date(item.optString("due_date")))+" • "+situation,13,fg,false,5);
+            label(c,(item.isNull("category_name")?"Sem categoria":item.optString("category_name"))+" • "+(item.isNull("wallet_name")?"Sem carteira":item.optString("wallet_name")),13,muted,false,5);
+            if(!item.isNull("created_by_name"))label(c,"Autor: "+item.optString("created_by_name"),13,muted,false,5);
+            if(!item.isNull("recurrence_id"))label(c,"Despesa recorrente",12,muted,false,4);
+            if(!item.isNull("installment_info"))label(c,item.optString("installment_info"),12,muted,false,4);
+            if(item.optBoolean("has_receipt"))label(c,"Comprovante registrado • visualização pela web nesta etapa",12,muted,false,5);
+            if(!item.isNull("due_date"))control(c,"Ver no calendário",()->openHistoryDate(item.optString("due_date")),false);
+        }
+        if(historyPage>0)control(p,"Página anterior",()->historyPage(historyPage-1),false);
+        if(snapshot.optBoolean("more"))control(p,"Próxima página",()->historyPage(historyPage+1),false);
+        label(p,"Histórico somente para consulta. Edição e exclusão continuam nas telas já suportadas; comprovantes históricos pela web.",12,muted,false,8);
+    }
+    private void openHistoryDate(String value){
+        if(busy||editing())return;
+        try{
+            LocalDate day=LocalDate.parse(value);java.time.YearMonth ym=NativeCalendar.month(java.time.YearMonth.from(day).toString());
+            historyOpen=false;recurringOpen=false;goalsOpen=false;calendarOpen=true;calendarDay=day;calendarMonth=ym;calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;render();sync.run();
+        }catch(Exception e){Toast.makeText(a,"Data fora do calendário suportado.",Toast.LENGTH_SHORT).show();}
     }
     int requestedRecurringPage(){return recurringOpen&&available?recurringPage:-1;}
     private void openRecurring(){

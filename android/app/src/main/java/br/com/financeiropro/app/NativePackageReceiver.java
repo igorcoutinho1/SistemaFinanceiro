@@ -8,6 +8,7 @@ public final class NativePackageReceiver extends BroadcastReceiver {
         NativeUpdater.cleanupInstalled(context);
         NativeNotifications.cancelUpdate(context);
         NativeNotifications.schedule(context);
+        NativeNotifications.refreshUpdates(context);
         NativeBackgroundSync.schedule(context);
     }
 }

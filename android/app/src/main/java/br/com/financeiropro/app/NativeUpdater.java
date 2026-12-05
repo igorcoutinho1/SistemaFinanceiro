@@ -60,7 +60,7 @@ final class NativeUpdater {
             if(!NativeNotifications.wantsUpdates(a)&&!autoWifi(a))return;
             if(!automaticDue(a))return;
             working=true;
-            worker.execute(()->{try{checkInBackground(a.getApplicationContext());}catch(Exception ignored){}finally{post(()->working=false);}});
+            worker.execute(()->{try{checkAutomatically(a.getApplicationContext(),"Primeiro plano");}catch(Exception ignored){}finally{post(()->working=false);}});
             return;
         }
         working=true;
@@ -100,15 +100,16 @@ final class NativeUpdater {
     }
     private static Release manualLookup(Context c) throws Exception {
         CHECK_LOCK.lockInterruptibly();
-        try{return lookup(c);}finally{CHECK_LOCK.unlock();}
+        try{updatePrefs(c).edit().putString("diagnostic_source","Manual").apply();return lookup(c);}finally{CHECK_LOCK.unlock();}
     }
-    static void checkInBackground(Context c) throws Exception {
+    static void checkInBackground(Context c) throws Exception {checkAutomatically(c,"Segundo plano");}
+    private static void checkAutomatically(Context c,String source) throws Exception {
         if(!NativeNotifications.wantsUpdates(c)&&!autoWifi(c))return;
         if(!CHECK_LOCK.tryLock())return;
         Release r;
         try{
             if(!automaticDue(c)||Thread.currentThread().isInterrupted())return;
-            r=lookup(c);
+            updatePrefs(c).edit().putString("diagnostic_source",source).apply();r=lookup(c);
         }finally{CHECK_LOCK.unlock();}
         if(Thread.currentThread().isInterrupted())return;
         if(r==null){NativeNotifications.cancelUpdate(c);return;}
@@ -122,7 +123,7 @@ final class NativeUpdater {
         android.content.SharedPreferences p=updatePrefs(c);
         long time=p.getLong("diagnostic_time",0);
         String date=time<=0?"Ainda não registrada":java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,new Locale("pt","BR")).format(new Date(time));
-        return "Última consulta: "+date+"\nResultado: "+p.getString("diagnostic_status","Sem consulta registrada")+"\n"+NativeNotifications.updateDiagnostics(c);
+        return "Última consulta: "+date+"\nOrigem: "+p.getString("diagnostic_source","Não registrada")+"\nResultado: "+p.getString("diagnostic_status","Sem consulta registrada")+"\n"+NativeNotifications.updateDiagnostics(c);
     }
     static void cleanupInstalled(Context c){
         synchronized(APK_LOCK){

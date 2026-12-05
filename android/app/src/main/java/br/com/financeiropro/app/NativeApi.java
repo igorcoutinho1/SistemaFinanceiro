@@ -76,7 +76,8 @@ final class NativeApi {
     void synchronize(JSONObject state,NativeStore store) throws Exception {synchronize(state,store,null);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth) throws Exception {synchronize(state,store,requestedMonth,false);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,-1);}
-    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage) throws Exception {
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,recurringPage,null);}
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest) throws Exception {
         refreshIfNeeded(state,store);
         String token=state.getString("access"),user=uuid(state.getString("user"));
         // Ask Auth for the actual bearer identity, not merely the cached login response.
@@ -164,6 +165,13 @@ final class NativeApi {
             catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;}
             catch(Exception ex){checkCancelled();}
         }
+        if(historyRequest!=null){
+            state.remove("history");
+            try{state.put("history",readHistory(group,token,historyRequest));}
+            catch(MembershipFailure ex){throw ex;}
+            catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;}
+            catch(Exception ex){checkCancelled();}
+        }
         checkCancelled();
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
@@ -175,6 +183,35 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONObject readHistory(String group,String token,JSONObject criteria) throws Exception {
+        String term=NativeHistoryPolicy.term(criteria.getString("term")),type=criteria.getString("type"),status=criteria.getString("status");
+        int page=criteria.getInt("page");if(!NativeHistoryPolicy.type(type)||!NativeHistoryPolicy.status(status))throw new IllegalArgumentException("Filtros inválidos");
+        java.math.BigDecimal amount=NativeHistoryPolicy.amount(term);
+        JSONObject args=new JSONObject().put("p_group",group).put("p_term",term).put("p_amount",amount==null?JSONObject.NULL:amount.toPlainString()).put("p_status",status).put("p_type",type).put("p_offset",NativeHistoryPolicy.offset(page));
+        JSONArray raw=new JSONArray(request("/rest/v1/rpc/phase16_search",token,args));if(raw.length()>51)throw new java.io.IOException("History page");
+        JSONArray rows=new JSONArray();
+        for(int i=0;i<Math.min(NativeHistoryPolicy.PAGE_SIZE,raw.length());i++){
+            JSONObject source=raw.getJSONObject(i),row=new JSONObject();
+            for(String k:new String[]{"id","financial_group_id","title","type","status","due_date","amount","category_name","wallet_name","created_by_name","card_id","recurrence_id","installment_info"})row.put(k,source.opt(k)==null?JSONObject.NULL:source.opt(k));
+            row.put("has_receipt",!source.isNull("receipt_url"));rows.put(row);
+        }
+        JSONObject result=new JSONObject().put("group",group).put("term",term).put("type",type).put("status",status).put("page",page).put("more",raw.length()>50&&page<NativeHistoryPolicy.MAX_PAGE).put("loaded",System.currentTimeMillis()).put("rows",rows);
+        validateHistory(result,group);return result;
+    }
+    private static void validateHistory(JSONObject snapshot,String group) throws Exception {
+        if(!NativeIdentity.sameId(group,snapshot.optString("group")))throw new MembershipFailure();
+        NativeHistoryPolicy.term(snapshot.getString("term"));NativeHistoryPolicy.offset(snapshot.getInt("page"));
+        String type=snapshot.getString("type"),status=snapshot.getString("status");
+        if(!NativeHistoryPolicy.type(type)||!NativeHistoryPolicy.status(status)||snapshot.getLong("loaded")<=0||!(snapshot.get("more") instanceof Boolean))throw new java.io.IOException("History criteria");
+        JSONArray rows=snapshot.getJSONArray("rows");if(rows.length()>50||snapshot.toString().getBytes(StandardCharsets.UTF_8).length>512*1024)throw new java.io.IOException("History limit");
+        java.util.HashSet<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||row.optString("id").isEmpty()||!ids.add(row.optString("id")))throw new MembershipFailure();
+            if(!row.isNull("due_date"))LocalDate.parse(row.getString("due_date"));
+            if(new java.math.BigDecimal(row.getString("amount")).signum()<0||!("all".equals(type)||type.equals(row.optString("type")))||!("all".equals(status)||status.equals(row.optString("status")))||!(row.get("has_receipt") instanceof Boolean))throw new java.io.IOException("History row");
+        }
     }
     private JSONObject readRecurring(String group,String token,int page) throws Exception {
         if(page<0||page>399)throw new IllegalArgumentException("Página inválida");
@@ -216,7 +253,7 @@ final class NativeApi {
         else if(value.getLong(0)<0)throw new java.io.IOException("Unconfirmed state");
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
-        state.remove("recurring");state.remove("calendar");state.remove("intelligence");
+        state.remove("recurring");state.remove("calendar");state.remove("intelligence");state.remove("history");
         store.writeWithoutAlerts(state);
     }
     private JSONObject readReminderBoundary(String group,String token,LocalDate today) throws Exception {
@@ -448,7 +485,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary")||state.has("recurring"))throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary")||state.has("recurring")||state.has("history"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -458,6 +495,7 @@ final class NativeApi {
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
         JSONObject intelligence=state.optJSONObject("intelligence");if(intelligence!=null)validateIntelligence(intelligence,group);
         JSONObject boundary=state.optJSONObject("reminder_boundary");if(boundary!=null)validateReminderBoundary(boundary,group);
+        JSONObject history=state.optJSONObject("history");if(history!=null)validateHistory(history,group);
         JSONObject recurrence=state.optJSONObject("recurring");if(recurrence!=null)validateRecurring(recurrence,group);
         JSONObject preferences=state.optJSONObject("reminder_preferences");if(preferences!=null)validateReminderPreferences(preferences,user);
         JSONObject calendar=state.optJSONObject("calendar");
