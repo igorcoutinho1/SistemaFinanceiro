@@ -42,6 +42,8 @@ final class NativeUi {
     interface BudgetSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final BudgetSaver budgetSaver;
     private final BudgetSaver reminderSaver;
+    private final BudgetSaver recurringSaver;
+    private boolean recurringOpen=false;private int recurringPage=0;
     interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
     private final GoalSaver goalSaver;private JSONObject goalData;private boolean goalsOpen=false,calendarOpen=false;private java.time.YearMonth calendarMonth=java.time.YearMonth.now(java.time.ZoneId.of("America/Sao_Paulo"));private LocalDate calendarDay=LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));private String calendarKind="all",calendarStatus="all",calendarWallet=null,calendarCategory=null;private int goalPage=0;
     private final InvoiceSaver invoiceSaver;private JSONObject invoiceData;private android.net.Uri selectedReceipt;private TextView receiptLabel;
@@ -66,7 +68,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver,BudgetSaver recurringSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;this.recurringSaver=recurringSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -126,14 +128,14 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;recurringOpen=false;recurringPage=0;calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","")+"|"+state.optString("recurring","");
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -149,18 +151,20 @@ final class NativeUi {
     private String money(BigDecimal n){return currency.format(n);}
     private String date(String d){try{return LocalDate.parse(d).format(DateTimeFormatter.ofPattern("dd/MM/yyyy",BR));}catch(Exception e){return d;}}
     private void navigate(int tab){
-        if(tab==selected&&!goalsOpen&&!calendarOpen)return;
+        if(tab==selected&&!goalsOpen&&!calendarOpen&&!recurringOpen)return;
+        recurringOpen=false;
         calendarOpen=false;
         goalsOpen=false;
         if(detail!=null){detail.dismiss();detail=null;}
         View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
         selected=tab;render();if(tab==3&&available&&!busy)sync.run();
     }
-    boolean goHome(){if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
+    boolean goHome(){if(recurringOpen){recurringOpen=false;render();return true;}if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
         for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        if(recurringOpen&&available){recurring(scrollBody());return;}
         if(calendarOpen&&available){calendar(scrollBody());return;}
         if(goalsOpen&&available){goals(scrollBody());return;}
         if(selected==1){transactions();return;}
@@ -723,7 +727,7 @@ final class NativeUi {
     }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
-        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);}
+        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);control(p,"Despesas recorrentes",this::openRecurring,true);}
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
         if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
@@ -739,7 +743,7 @@ final class NativeUi {
         for(int i=0;i<seconds.length;i++){RadioButton option=new RadioButton(a);option.setId(18000+seconds[i]);option.setText(delayLabels[i]);option.setTextColor(fg);delays.addView(option);}
         delays.check(18000+MainActivity.lockDelay(a));delays.setOnCheckedChangeListener((g,id)->securityPrefs.edit().putInt("lock_delay",id-18000).apply());add(security,delays,4);
         label(security,"Ao apagar a tela, a sessão será bloqueada. Operações já salvas continuam na fila protegida.",12,muted,false,8);
-        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Compras no cartão, pagamentos de faturas e caixinhas também usam a fila protegida. Recorrências ainda serão incorporadas.",14,muted,false,0);
+        LinearLayout offline=card(p,surface);label(offline,"Modo offline",17,fg,true,8);label(offline,"Consulta dos dados do mês armazenados no dispositivo por até 24 horas após a última validação online.",14,muted,false,8);label(offline,"Cadastre, edite e exclua lançamentos avulsos autorizados offline. A fila mantém alterações até a confirmação. Transferências e estornos autorizados também usam a fila. Compras no cartão, pagamentos de faturas e caixinhas também usam a fila protegida. A gestão das recorrências requer conexão com o servidor.",14,muted,false,0);
         LinearLayout background=card(p,surface);label(background,"Sincronização em segundo plano",17,fg,true,8);
         CheckBox autoSync=new CheckBox(a);autoSync.setText("Sincronizar automaticamente com o Supabase");autoSync.setTextColor(fg);autoSync.setChecked(NativeBackgroundSync.enabled(a));autoSync.setEnabled(available);add(background,autoSync,4);
         TextView syncStatus=label(background,NativeBackgroundSync.status(a),13,muted,false,5);
@@ -784,6 +788,97 @@ final class NativeUi {
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(updates,"Diagnóstico de avisos de versão",()->new AlertDialog.Builder(a,dialogTheme()).setTitle("Diagnóstico de atualizações").setMessage(NativeUpdater.diagnostics(a)).setPositiveButton("OK",null).show(),false);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
+    }
+    int requestedRecurringPage(){return recurringOpen&&available?recurringPage:-1;}
+    private void openRecurring(){
+        if(!available||busy||editing())return;
+        calendarOpen=false;goalsOpen=false;recurringOpen=true;recurringPage=0;render();sync.run();
+    }
+    private void changeRecurringPage(int page){
+        if(busy||editing()||page<0||page>399)return;recurringPage=page;render();sync.run();
+    }
+    private void recurring(LinearLayout p){
+        label(p,"Despesas recorrentes",23,fg,true,5);
+        label(p,"O servidor gera as ocorrências até 45 dias à frente. Alterações exigem internet; a lista mostra a última consulta.",13,muted,false,10);
+        control(p,"Voltar",()->{recurringOpen=false;render();},false);
+        control(p,"Atualizar recorrências",sync,false);
+        JSONObject data=identity==null?null:identity.optJSONObject("recurring");
+        boolean admin=NativeRecurringPolicy.manages(accountRole);
+        if(data==null||data.optInt("page",-1)!=recurringPage){label(p,"Página ainda não consultada. Conecte-se e atualize.",14,muted,false,8);return;}
+        label(p,"Consulta: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(data.optLong("loaded"))),12,muted,false,6);
+        if(admin)control(p,"+ Nova despesa recorrente",()->openRecurringForm(null),true);
+        else label(p,"Somente administradores podem gerenciar as séries.",13,muted,false,6);
+        JSONArray rows=data.optJSONArray("rows");
+        if(rows.length()==0)label(p,"Nenhuma recorrência nesta página.",14,muted,false,8);
+        for(int i=0;i<rows.length();i++){
+            JSONObject r=rows.optJSONObject(i);LinearLayout c=card(p,surface);String state=r.optString("state");
+            label(c,r.optString("title"),17,fg,true,5);label(c,money(decimal(r,"amount"))+" • "+NativeRecurringPolicy.label(r.optString("frequency")),16,red,true,5);
+            label(c,("active".equals(state)?"Ativa":"paused".equals(state)?"Pausada":"Encerrada")+" • "+r.optString("category_name")+" • "+r.optString("wallet_name"),13,muted,false,5);
+            label(c,"Início: "+date(r.optString("first_due"))+" • Término: "+(r.isNull("end_date")?"Sem término":date(r.optString("end_date"))),13,fg,false,5);
+            if(r.optBoolean("auto_debit"))label(c,"Baixa automática no ERP (não é pagamento bancário)",12,muted,false,6);
+            if(admin){
+                if(!"ended".equals(state)){
+                    control(c,"Editar",()->openRecurringForm(r),false);
+                    control(c,"paused".equals(state)?"Retomar":"Pausar",()->recurringState(r,"paused".equals(state)?"resume":"pause",false),false);
+                    control(c,"Encerrar",()->recurringState(r,"end",false),false);
+                }
+                control(c,"ended".equals(state)?"Excluir pendentes futuros":"Encerrar e excluir pendentes futuros",()->recurringState(r,"end",true),false);
+            }
+        }
+        label(p,"Página "+(recurringPage+1),13,muted,true,4);
+        if(recurringPage>0)control(p,"Página anterior",()->changeRecurringPage(recurringPage-1),false);
+        if(data.optBoolean("more"))control(p,"Próxima página",()->changeRecurringPage(recurringPage+1),false);
+    }
+    private void recurringDialog(String title,ScrollView view,TextView error,java.util.concurrent.Callable<JSONObject> data){
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle(title).setView(view).setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            JSONObject payload;try{payload=data.call();}catch(Exception ex){error.setText(ex instanceof IllegalArgumentException?ex.getMessage():"Confira os dados.");return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            recurringSaver.save(payload,result->{if(!dialog.isShowing())return;if(result==null){dialog.dismiss();Toast.makeText(a,"Recorrência confirmada pelo servidor.",Toast.LENGTH_SHORT).show();}
+                else{error.setText(result);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
+        });
+    }
+    private void openRecurringForm(JSONObject existing){
+        if(!available||busy||editing()||!NativeRecurringPolicy.manages(accountRole))return;
+        if(existing!=null&&"ended".equals(existing.optString("state")))return;
+        final String id=existing==null?UUID.randomUUID().toString():existing.optString("id");
+        ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
+        EditText title=entryField(form,"Descrição",InputType.TYPE_CLASS_TEXT,160),category=entryField(form,"Categoria",InputType.TYPE_CLASS_TEXT,100);
+        EditText amount=entryField(form,"Valor por ocorrência (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14);
+        Spinner wallet=entrySelect(form,"Carteira",NativeRecurringPolicy.WALLETS),freq=entrySelect(form,"Frequência",NativeRecurringPolicy.LABELS);
+        LocalDate today=LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
+        EditText first=entryField(form,"Primeiro vencimento (AAAA-MM-DD)",InputType.TYPE_CLASS_DATETIME|InputType.TYPE_DATETIME_VARIATION_DATE,10);
+        EditText end=entryField(form,"Término opcional (AAAA-MM-DD)",InputType.TYPE_CLASS_DATETIME|InputType.TYPE_DATETIME_VARIATION_DATE,10);
+        first.setText(today.toString());end.setHint("Sem término");
+        CheckBox auto=new CheckBox(a);auto.setText("Baixa automática somente no ERP");auto.setTextColor(fg);add(form,auto,4);
+        CheckBox confirmAuto=new CheckBox(a);confirmAuto.setText("Entendo que isso não realiza pagamento no banco");confirmAuto.setTextColor(fg);add(form,confirmAuto,4);
+        CheckBox update=new CheckBox(a);update.setText("Atualizar pendentes futuros (substitui edições individuais)");update.setTextColor(fg);update.setVisibility(existing==null?View.GONE:View.VISIBLE);add(form,update,4);
+        if(existing!=null){
+            title.setText(existing.optString("title"));category.setText(existing.optString("category_name"));amount.setText(existing.optString("amount"));
+            wallet.setSelection(Arrays.asList(NativeRecurringPolicy.WALLETS).indexOf(existing.optString("wallet_name")));freq.setSelection(Arrays.asList(NativeRecurringPolicy.FREQUENCIES).indexOf(existing.optString("frequency")));
+            first.setText(existing.optString("first_due"));end.setText(existing.isNull("end_date")?"":existing.optString("end_date"));auto.setChecked(existing.optBoolean("auto_debit"));
+            first.setEnabled(false);end.setEnabled(false);freq.setEnabled(false);
+            label(form,"Para mudar a agenda, encerre a série e crie outra.",12,muted,false,5);
+        }
+        TextView error=label(form,"",13,red,true,4);
+        recurringDialog(existing==null?"Nova recorrência":"Editar recorrência",view,error,()->{
+            String f=NativeRecurringPolicy.FREQUENCIES[freq.getSelectedItemPosition()];
+            LocalDate start=NativeRecurringPolicy.date(first.getText().toString().trim()),until=end.getText().toString().trim().isEmpty()?null:NativeRecurringPolicy.date(end.getText().toString().trim());
+            NativeRecurringPolicy.schedule(f,start,until,LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo")),existing==null);
+            if(auto.isChecked()&&!confirmAuto.isChecked())throw new IllegalArgumentException("Confirme que a baixa automática não paga no banco.");
+            return new JSONObject().put("_kind","save").put("p_id",id).put("p_revision",existing==null?JSONObject.NULL:existing.getLong("revision"))
+                .put("p_title",NativeRecurringPolicy.text(title.getText().toString(),160)).put("p_category",NativeRecurringPolicy.text(category.getText().toString(),100))
+                .put("p_amount",NativeWalletPolicy.amount(amount.getText().toString()).toPlainString()).put("p_wallet",NativeRecurringPolicy.WALLETS[wallet.getSelectedItemPosition()])
+                .put("p_frequency",f).put("p_first",start.toString()).put("p_end",until==null?JSONObject.NULL:until.toString()).put("p_auto",auto.isChecked()).put("p_update_future",existing!=null&&update.isChecked());
+        });
+    }
+    private void recurringState(JSONObject item,String action,boolean remove){
+        if(!available||busy||editing()||!NativeRecurringPolicy.manages(accountRole)||!NativeRecurringPolicy.action(item.optString("state"),action,remove))return;
+        String question=remove?"Excluir somente os pendentes desta série com vencimento a partir de hoje? Pagos e vencidos serão preservados.": "pause".equals(action)?"Pausar novas gerações? Lançamentos existentes permanecem.":"resume".equals(action)?"Retomar? Datas não geradas que já passaram serão ignoradas.":"Encerrar a geração? Lançamentos existentes permanecem.";
+        ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);label(form,question,15,fg,false,8);label(form,item.optString("title"),16,fg,true,8);
+        TextView error=label(form,"",13,red,true,4);
+        recurringDialog("Confirmar alteração da série",view,error,()->new JSONObject().put("_kind","state").put("p_id",item.getString("id")).put("p_revision",item.getLong("revision")).put("p_action",action).put("p_remove_future",remove));
     }
     private void openReminderPreferences(JSONObject pref){
         if(!available||busy||editing()||pref==null)return;

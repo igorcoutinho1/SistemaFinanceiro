@@ -244,10 +244,11 @@ public final class MainActivity extends Activity {
         JSONObject current=state;
         String requestedMonth=dashboard==null?null:dashboard.requestedCalendarMonth();
         boolean intelligenceRequested=dashboard!=null&&dashboard.intelligenceRequested();
+        int recurringPage=dashboard==null?-1:dashboard.requestedRecurringPage();
         worker.execute(()->{
             try{
                 // Mutate a private copy, never the UI's current snapshot.
-                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested);
+                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested,recurringPage);
                 post(()->{state=next;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));
@@ -270,7 +271,7 @@ public final class MainActivity extends Activity {
     private void showDashboard(String message){
         if(relockRequired||!unlocked||(!foreground&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))){lockSession();return;}
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -288,6 +289,33 @@ public final class MainActivity extends Activity {
                 store.write(next);
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
+        });
+    }
+    private void saveRecurring(JSONObject payload,java.util.function.Consumer<String> result){
+        if(busy||!unlocked||!deviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())||!network()){
+            result.accept("Conecte-se e valide a sessão para gerenciar recorrências.");return;
+        }
+        if(!NativeRecurringPolicy.manages(state.optString("role"))){result.accept("Somente administradores podem gerenciar recorrências.");return;}
+        JSONObject current=state;setBusy(true);
+        worker.execute(()->{
+            String error=null;boolean revoked=false;
+            try{JSONObject next=new JSONObject(current.toString());api.recurringOperation(next,store,payload);}
+            catch(Exception ex){
+                revoked=NativeBackgroundSync.revoked(ex);
+                if(revoked){NativeBackgroundSync.revoke(this,store,current);error="Sessão ou vínculo alterado.";}
+                else if(ex instanceof IllegalArgumentException)error=ex.getMessage();
+                else if(ex instanceof NativeApi.HttpFailure&&((NativeApi.HttpFailure)ex).status==404)error="Recorrências indisponíveis. Confira a migração 021 existente.";
+                else error="Operação não confirmada. Consulte a lista antes de cadastrar novamente. Se repetir este formulário sem mudanças, o identificador da série será mantido.";
+            }
+            JSONObject recovered=null;try{if(store.exists())recovered=store.read();}catch(Exception ignored){}
+            final JSONObject latest=recovered;final String msg=error;final boolean denied=revoked;
+            post(()->{
+                state=latest;setBusy(false);
+                if(denied||latest==null){if(dashboard!=null)dashboard.hideData("Sessão precisa de validação");showLogin("Entre novamente para validar a conta.");return;}
+                if(!unlocked||relockRequired)return;
+                result.accept(msg);
+                if(msg==null){showDashboard("Recorrência confirmada");if(network())sync();}
+            });
         });
     }
     private void saveReminderPreferences(JSONObject payload,java.util.function.Consumer<String> result){

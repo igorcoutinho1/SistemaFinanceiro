@@ -75,7 +75,8 @@ final class NativeApi {
     }
     void synchronize(JSONObject state,NativeStore store) throws Exception {synchronize(state,store,null);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth) throws Exception {synchronize(state,store,requestedMonth,false);}
-    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested) throws Exception {
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,-1);}
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage) throws Exception {
         refreshIfNeeded(state,store);
         String token=state.getString("access"),user=uuid(state.getString("user"));
         // Ask Auth for the actual bearer identity, not merely the cached login response.
@@ -156,6 +157,13 @@ final class NativeApi {
             catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;}
             catch(Exception ex){checkCancelled();}
         }
+        if(recurringPage>=0){
+            state.remove("recurring");
+            try{state.put("recurring",readRecurring(group,token,recurringPage));}
+            catch(MembershipFailure ex){throw ex;}
+            catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;}
+            catch(Exception ex){checkCancelled();}
+        }
         checkCancelled();
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
@@ -167,6 +175,49 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONObject readRecurring(String group,String token,int page) throws Exception {
+        if(page<0||page>399)throw new IllegalArgumentException("Página inválida");
+        JSONArray raw=new JSONArray(request("/rest/v1/recurring_expenses?select=id,financial_group_id,title,category_name,amount,wallet_name,frequency,first_due,end_date,auto_debit,state,revision&financial_group_id=eq."+group+"&order=created_at.desc,id.desc&limit=26&offset="+(page*25),token,null));
+        if(raw.length()>26)throw new java.io.IOException("Recurring page");
+        JSONArray rows=new JSONArray();for(int i=0;i<Math.min(25,raw.length());i++)rows.put(raw.getJSONObject(i));
+        JSONObject result=new JSONObject().put("group",group).put("page",page).put("more",raw.length()>25&&page<399).put("loaded",System.currentTimeMillis()).put("rows",rows);
+        validateRecurring(result,group);return result;
+    }
+    private static void validateRecurring(JSONObject snapshot,String group) throws Exception {
+        if(!NativeIdentity.sameId(group,snapshot.optString("group")))throw new MembershipFailure();
+        if(snapshot.getInt("page")<0||snapshot.getInt("page")>399||snapshot.getLong("loaded")<=0||!(snapshot.get("more") instanceof Boolean))throw new java.io.IOException("Recurring page");
+        JSONArray rows=snapshot.getJSONArray("rows");if(rows.length()>25)throw new java.io.IOException("Recurring rows");
+        java.util.HashSet<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||!NativeIdentity.validId(row.optString("id"))||!ids.add(row.optString("id")))throw new MembershipFailure();
+            NativeRecurringPolicy.text(row.getString("title"),160);NativeRecurringPolicy.text(row.getString("category_name"),100);
+            java.math.BigDecimal amount=new java.math.BigDecimal(row.getString("amount"));
+            if(amount.signum()<=0||amount.compareTo(new java.math.BigDecimal("1000000000"))>0||amount.stripTrailingZeros().scale()>2||!NativeRecurringPolicy.wallet(row.getString("wallet_name"))||row.getLong("revision")<0||!(row.get("auto_debit") instanceof Boolean)||!java.util.Arrays.asList("active","paused","ended").contains(row.getString("state")))throw new java.io.IOException("Recurring data");
+            LocalDate first=NativeRecurringPolicy.date(row.getString("first_due")),end=row.isNull("end_date")?null:NativeRecurringPolicy.date(row.getString("end_date"));
+            NativeRecurringPolicy.schedule(row.getString("frequency"),first,end,first,false);
+        }
+    }
+    void recurringOperation(JSONObject state,NativeStore store,JSONObject payload) throws Exception {
+        refreshIfNeeded(state,store);
+        String token=state.getString("access"),user=uuid(state.getString("user")),group=uuid(state.getString("group"));
+        JSONObject authUser=new JSONObject(request("/auth/v1/user",token,null)),member=membership(token,user);
+        if(!NativeIdentity.sameId(user,authUser.optString("id"))||!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+        if(!NativeRecurringPolicy.manages(member.optString("role")))throw new IllegalArgumentException("Somente administradores podem gerenciar recorrências.");
+        JSONObject args=new JSONObject(payload.toString()).put("p_group",group);
+        String kind=args.getString("_kind");args.remove("_kind");
+        if(!NativeIdentity.validId(args.getString("p_id")))throw new IllegalArgumentException("Identificador inválido");
+        if(!"save".equals(kind)&&!"state".equals(kind))throw new IllegalArgumentException("Operação inválida");
+        // The existing RPCs validate revision, schedule, membership and generate occurrences once on the server.
+        String reply=request("/rest/v1/rpc/"+("save".equals(kind)?"phase21_save":"phase21_state"),token,args);
+        JSONArray value=new JSONArray("["+reply+"]");
+        if("save".equals(kind)){if(!NativeIdentity.sameId(args.getString("p_id"),value.getString(0)))throw new java.io.IOException("Unconfirmed recurrence");}
+        else if(value.getLong(0)<0)throw new java.io.IOException("Unconfirmed state");
+        JSONObject end=membership(token,user);
+        if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
+        state.remove("recurring");state.remove("calendar");state.remove("intelligence");
+        store.writeWithoutAlerts(state);
     }
     private JSONObject readReminderBoundary(String group,String token,LocalDate today) throws Exception {
         LocalDate start=today.withDayOfMonth(1),from=today.getDayOfMonth()==1?today.minusDays(1):start.plusMonths(1),to=today.getDayOfMonth()==1?start:today.plusDays(6);
@@ -397,7 +448,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary"))throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary")||state.has("recurring"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -407,6 +458,7 @@ final class NativeApi {
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
         JSONObject intelligence=state.optJSONObject("intelligence");if(intelligence!=null)validateIntelligence(intelligence,group);
         JSONObject boundary=state.optJSONObject("reminder_boundary");if(boundary!=null)validateReminderBoundary(boundary,group);
+        JSONObject recurrence=state.optJSONObject("recurring");if(recurrence!=null)validateRecurring(recurrence,group);
         JSONObject preferences=state.optJSONObject("reminder_preferences");if(preferences!=null)validateReminderPreferences(preferences,user);
         JSONObject calendar=state.optJSONObject("calendar");
         if(calendar!=null){
