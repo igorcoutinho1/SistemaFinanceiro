@@ -184,6 +184,31 @@ final class NativeApi {
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
     }
+    NativeReport report(JSONObject state,NativeStore store,NativeReport.Criteria criteria) throws Exception {
+        refreshIfNeeded(state,store);
+        String token=state.getString("access"),user=uuid(state.getString("user")),group=uuid(state.getString("group"));
+        JSONObject auth=new JSONObject(request("/auth/v1/user",token,null)),member=membership(token,user);
+        if(!NativeIdentity.sameId(user,auth.optString("id"))||!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+        java.util.List<NativeReport.Entry> rows=new java.util.ArrayList<>();java.util.Set<String> seen=new java.util.HashSet<>();
+        for(int offset=0;;offset+=200){
+            JSONArray page=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,type,status,due_date,amount,title,category_name,wallet_name,created_by,created_by_name,installment_info"
+                +"&financial_group_id=eq."+group+"&due_date=gte."+criteria.from+"&due_date=lt."+criteria.before+"&type=in.(income,expense)&status=in.(paid,pending)"
+                +("me".equals(criteria.scope)?"&created_by=eq."+user:"")+"&order=due_date.asc,id.asc&limit=200&offset="+offset,token,null));
+            if(page.length()>200)throw new java.io.IOException("Página inválida");
+            for(int i=0;i<page.length();i++){
+                JSONObject r=page.getJSONObject(i);
+                if(!NativeIdentity.sameId(group,r.optString("financial_group_id")))throw new MembershipFailure();
+                String id=r.getString("id"),author=r.isNull("created_by")?"":uuid(r.getString("created_by"));
+                if(!seen.add(id)||("me".equals(criteria.scope)&&!user.equals(author)))throw new java.io.IOException("Consulta inconsistente");
+                if(rows.size()>=NativeReport.MAX_ROWS)throw new IllegalArgumentException("Mais de 5.000 lançamentos. Reduza o período e gere novamente.");
+                rows.add(new NativeReport.Entry(id,author,r.isNull("created_by_name")?"":r.optString("created_by_name"),r.optString("title",""),r.isNull("category_name")?"":r.optString("category_name"),r.isNull("wallet_name")?"":r.optString("wallet_name"),r.getString("type"),r.getString("status"),r.isNull("installment_info")?"":r.optString("installment_info"),LocalDate.parse(r.getString("due_date")),new java.math.BigDecimal(r.getString("amount"))));
+            }
+            if(page.length()<200)break;
+        }
+        JSONObject end=membership(token,user);
+        if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
+        return new NativeReport(rows,criteria,user);
+    }
     private JSONObject readHistory(String group,String token,JSONObject criteria) throws Exception {
         String term=NativeHistoryPolicy.term(criteria.getString("term")),type=criteria.getString("type"),status=criteria.getString("status");
         int page=criteria.getInt("page");if(!NativeHistoryPolicy.type(type)||!NativeHistoryPolicy.status(status))throw new IllegalArgumentException("Filtros inválidos");

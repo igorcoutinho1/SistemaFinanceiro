@@ -71,7 +71,7 @@ public final class MainActivity extends Activity {
         android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
         if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screenReceiver,filter);
         NativeNotifications.schedule(this);
-        worker.execute(()->NativeUpdater.cleanupInstalled(this));
+        worker.execute(()->{NativeUpdater.cleanupInstalled(this);NativeReportExport.cleanup(this,false);});
         updater=new NativeUpdater(this,this::network,()->foreground&&!busy&&(dashboard==null||!dashboard.editing()));
         if(store.exists())showLocked();else showLogin("");
     }
@@ -272,7 +272,7 @@ public final class MainActivity extends Activity {
     private void showDashboard(String message){
         if(relockRequired||!unlocked||(!foreground&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))){lockSession();return;}
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring,this::exportReport);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -290,6 +290,38 @@ public final class MainActivity extends Activity {
                 store.write(next);
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
+        });
+    }
+    private void exportReport(NativeReport.Criteria criteria,java.util.function.Consumer<String> result){
+        if(!foreground||busy||!unlocked||relockRequired||!deviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())||!network()){
+            result.accept("Conecte-se e valide a sessão para gerar o relatório.");return;
+        }
+        JSONObject current=state;long epoch=authEpoch;setBusy(true);
+        worker.execute(()->{
+            java.io.File output=null;String error=null;boolean revoked=false;
+            try{JSONObject next=new JSONObject(current.toString());NativeReport report=api.report(next,store,criteria);output=NativeReportExport.create(this,report,criteria);}
+            catch(Exception ex){
+                revoked=NativeBackgroundSync.revoked(ex);
+                if(revoked){NativeBackgroundSync.revoke(this,store,current);error="Sessão ou vínculo alterado.";}
+                else if(ex instanceof IllegalArgumentException)error=ex.getMessage();
+                else error="Não foi possível consultar todos os dados ou gerar o arquivo. Tente novamente.";
+            }
+            JSONObject recovered=null;try{if(store.exists())recovered=store.read();}catch(Exception ignored){}
+            final JSONObject latest=recovered;final String msg=error;final boolean denied=revoked;final java.io.File file=output;
+            handler.post(()->{
+                if(isFinishing()||isDestroyed()){if(file!=null)file.delete();return;}
+                state=latest;setBusy(false);
+                if(denied||latest==null){if(file!=null)file.delete();if(dashboard!=null)dashboard.hideData("Sessão precisa de validação");showLogin("Entre novamente para validar a conta.");return;}
+                if(!foreground||!unlocked||relockRequired||epoch!=authEpoch||!deviceSecure()||!NativeApi.offlineAllowed(latest,System.currentTimeMillis())){if(file!=null)file.delete();result.accept("Exportação cancelada para proteger a sessão.");return;}
+                if(msg!=null||file==null){result.accept(msg==null?"Relatório indisponível.":msg);return;}
+                try{
+                    android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(this,BuildConfig.APPLICATION_ID+".updates",file);
+                    Intent share=new Intent(Intent.ACTION_SEND).setType("pdf".equals(criteria.format)?"application/pdf":"text/csv").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    share.setClipData(android.content.ClipData.newRawUri("Relatório Financeiro PRO",uri));
+                    startActivity(Intent.createChooser(share,"Compartilhar ou salvar relatório"));
+                    result.accept(null);
+                }catch(RuntimeException ex){file.delete();result.accept("Nenhum aplicativo disponível para receber o relatório.");}
+            });
         });
     }
     private void saveRecurring(JSONObject payload,java.util.function.Consumer<String> result){

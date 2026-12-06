@@ -43,6 +43,8 @@ final class NativeUi {
     private final BudgetSaver budgetSaver;
     private final BudgetSaver reminderSaver;
     private final BudgetSaver recurringSaver;
+    interface ReportExporter {void export(NativeReport.Criteria criteria,java.util.function.Consumer<String> result);}
+    private final ReportExporter reportExporter;
     private boolean recurringOpen=false;private int recurringPage=0;
     private boolean historyOpen=false;private int historyPage=0;private String historyTerm="",historyType="all",historyStatus="all";
     interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
@@ -69,7 +71,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver,BudgetSaver recurringSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;this.recurringSaver=recurringSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver,BudgetSaver recurringSaver,ReportExporter reportExporter){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;this.recurringSaver=recurringSaver;this.reportExporter=reportExporter;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -730,7 +732,7 @@ final class NativeUi {
     }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
-        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);control(p,"Despesas recorrentes",this::openRecurring,true);control(p,"Histórico de lançamentos",this::openHistory,true);}
+        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);control(p,"Despesas recorrentes",this::openRecurring,true);control(p,"Histórico de lançamentos",this::openHistory,true);control(p,"Relatórios PDF e CSV",this::openReports,true);}
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
         if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
@@ -791,6 +793,36 @@ final class NativeUi {
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(updates,"Diagnóstico de avisos de versão",()->new AlertDialog.Builder(a,dialogTheme()).setTitle("Diagnóstico de atualizações").setMessage(NativeUpdater.diagnostics(a)).setPositiveButton("OK",null).show(),false);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
+    }
+    private void openReports(){
+        if(!available||busy||editing())return;
+        ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
+        LocalDate today=LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
+        Spinner period=entrySelect(form,"Período",new String[]{"Mês atual","Ano atual","Personalizado"});
+        EditText from=entryField(form,"De (AAAA-MM-DD)",InputType.TYPE_CLASS_TEXT,10),until=entryField(form,"Até (AAAA-MM-DD)",InputType.TYPE_CLASS_TEXT,10);
+        from.setText(today.withDayOfMonth(1).toString());until.setText(today.withDayOfMonth(today.lengthOfMonth()).toString());
+        period.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){
+            if(pos==0){from.setText(today.withDayOfMonth(1).toString());until.setText(today.withDayOfMonth(today.lengthOfMonth()).toString());}
+            if(pos==1){from.setText(today.withDayOfYear(1).toString());until.setText(today.withMonth(12).withDayOfMonth(31).toString());}
+            from.setEnabled(pos==2);until.setEnabled(pos==2);
+        }});
+        Spinner scope=entrySelect(form,"Abrangência",new String[]{"Toda a família","Meus lançamentos","Autor pelo nome exato"});
+        EditText author=entryField(form,"Nome exato do autor (se selecionado)",InputType.TYPE_CLASS_TEXT,200);
+        Spinner format=entrySelect(form,"Formato",new String[]{"PDF","CSV (Excel)"});
+        CheckBox detail=new CheckBox(a);detail.setText("Incluir lançamentos detalhados");detail.setTextColor(fg);detail.setChecked(true);add(form,detail,6);
+        label(form,"PDF inclui resumo por mês, categoria, carteira e autor. CSV detalhado contém os lançamentos; desmarque para exportar os totais agrupados. Os arquivos usam vencimento, não saldo bancário.",13,muted,false,8);
+        label(form,"Requer internet. Até um ano e 5.000 lançamentos por relatório. O arquivo contém informações financeiras: compartilhe somente com destinatários autorizados.",13,muted,false,8);
+        TextView error=label(form,"",13,red,true,5);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Exportar relatório financeiro").setView(view).setNegativeButton("Cancelar",null).setPositiveButton("Gerar e compartilhar",null).create();
+        entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(busy)return;
+            NativeReport.Criteria criteria;
+            try{criteria=new NativeReport.Criteria(from.getText().toString().trim(),until.getText().toString().trim(),new String[]{"family","me","author"}[scope.getSelectedItemPosition()],author.getText().toString(),format.getSelectedItemPosition()==0?"pdf":"csv",detail.isChecked());}
+            catch(Exception e){error.setText(e instanceof IllegalArgumentException?e.getMessage():"Informe datas válidas (AAAA-MM-DD).");return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);error.setText("Consultando o período e preparando o arquivo…");
+            reportExporter.export(criteria,msg->{if(!dialog.isShowing())return;if(msg==null){dialog.dismiss();}else{error.setText(msg);dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);}});
+        });
     }
     JSONObject requestedHistory(){
         if(!available||!historyOpen)return null;
