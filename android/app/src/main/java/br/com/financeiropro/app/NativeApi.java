@@ -77,7 +77,8 @@ final class NativeApi {
     void synchronize(JSONObject state,NativeStore store,String requestedMonth) throws Exception {synchronize(state,store,requestedMonth,false);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,-1);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,recurringPage,null);}
-    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest) throws Exception {
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest,0);}
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest,int inboxPage) throws Exception {
         refreshIfNeeded(state,store);
         String token=state.getString("access"),user=uuid(state.getString("user"));
         // Ask Auth for the actual bearer identity, not merely the cached login response.
@@ -172,6 +173,10 @@ final class NativeApi {
             catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;}
             catch(Exception ex){checkCancelled();}
         }
+        try{state.put("inbox",readInbox(group,user,token,inboxPage));}
+        catch(MembershipFailure ex){throw ex;}
+        catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;if(ex.status==404)state.remove("inbox");}
+        catch(Exception ex){checkCancelled();}
         checkCancelled();
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
@@ -183,6 +188,93 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONObject checkedMember(JSONObject state,NativeStore store) throws Exception {
+        refreshIfNeeded(state,store);
+        String token=state.getString("access"),user=uuid(state.getString("user")),group=uuid(state.getString("group"));
+        JSONObject auth=new JSONObject(request("/auth/v1/user",token,null)),member=membership(token,user);
+        if(!NativeIdentity.sameId(user,auth.optString("id"))||!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+        return member;
+    }
+    private void recheckMember(JSONObject state) throws Exception {
+        String user=state.getString("user"),group=state.getString("group");
+        JSONObject member=membership(state.getString("access"),user);
+        if(!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+    }
+    private int unreadCount(String group,String user,String token) throws Exception {
+        checkCancelled();
+        HttpsURLConnection c=(HttpsURLConnection)new URL(HOST+"/rest/v1/family_notifications?select=id&financial_group_id=eq."+group+"&recipient_id=eq."+user+"&read_at=is.null&limit=1").openConnection();
+        try{
+            c.setInstanceFollowRedirects(false);c.setRequestMethod("HEAD");c.setConnectTimeout(12000);c.setReadTimeout(15000);
+            c.setRequestProperty("apikey",BuildConfig.SUPABASE_PUBLIC_KEY);c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Prefer","count=exact");
+            int status=c.getResponseCode();if(status<200||status>=300)throw new HttpFailure(status);
+            String range=c.getHeaderField("Content-Range");if(range==null||!range.matches(".*\\/[0-9]+"))throw new java.io.IOException("Count unavailable");
+            return Integer.parseInt(range.substring(range.lastIndexOf('/')+1));
+        }finally{c.disconnect();}
+    }
+    private JSONObject readInbox(String group,String user,String token,int page) throws Exception {
+        if(page<0||page>3999)throw new IllegalArgumentException("Página inválida.");
+        JSONArray raw=new JSONArray(request("/rest/v1/family_notifications?select=id,financial_group_id,recipient_id,title,body,created_at,read_at,delivery_result&financial_group_id=eq."+group+"&recipient_id=eq."+user+"&order=created_at.desc,id.desc&limit=26&offset="+(page*25),token,null));
+        if(raw.length()>26)throw new java.io.IOException("Inbox page");
+        JSONArray rows=new JSONArray();for(int i=0;i<Math.min(25,raw.length());i++)rows.put(raw.getJSONObject(i));
+        JSONObject snapshot=new JSONObject().put("group",group).put("user",user).put("page",page).put("unread",unreadCount(group,user,token)).put("loaded",System.currentTimeMillis()).put("more",raw.length()>25&&page<3999).put("rows",rows);
+        validateInbox(snapshot,group,user);return snapshot;
+    }
+    private static void validateInbox(JSONObject snapshot,String group,String user) throws Exception {
+        if(!NativeIdentity.sameId(group,snapshot.optString("group"))||!NativeIdentity.sameId(user,snapshot.optString("user")))throw new MembershipFailure();
+        if(snapshot.getInt("page")<0||snapshot.getInt("page")>3999||snapshot.getInt("unread")<0||snapshot.getLong("loaded")<=0||!(snapshot.get("more") instanceof Boolean)||snapshot.toString().getBytes(StandardCharsets.UTF_8).length>512*1024)throw new java.io.IOException("Invalid inbox");
+        JSONArray rows=snapshot.getJSONArray("rows");if(rows.length()>25)throw new java.io.IOException("Inbox limit");
+        java.util.Set<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject r=rows.getJSONObject(i);
+            if(!NativeIdentity.sameId(group,r.optString("financial_group_id"))||!NativeIdentity.sameId(user,r.optString("recipient_id"))||!NativeIdentity.validId(r.optString("id"))||!ids.add(r.optString("id")))throw new MembershipFailure();
+            r.getString("title");r.getString("body");r.getString("created_at");
+        }
+    }
+    void markInbox(JSONObject state,NativeStore store,String id,int page) throws Exception {
+        checkedMember(state,store);
+        if(id!=null&&!NativeIdentity.validId(id))throw new IllegalArgumentException("Notificação inválida.");
+        request("/rest/v1/rpc/phase20_read",state.getString("access"),new JSONObject().put("p_group",state.getString("group")).put("p_id",id==null?JSONObject.NULL:id));
+        JSONObject snapshot=readInbox(state.getString("group"),state.getString("user"),state.getString("access"),page);
+        recheckMember(state);state.put("inbox",snapshot);store.writeWithoutAlerts(state);
+    }
+    private JSONObject receiptRow(JSONObject state,String id) throws Exception {
+        if(id==null||id.isEmpty()||id.length()>128||!id.matches("[a-zA-Z0-9_-]+"))throw new IllegalArgumentException("Identificador de lançamento inválido.");
+        String group=state.getString("group");
+        JSONArray rows=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,created_by,status,card_reference_date,receipt_url,edit_revision&financial_group_id=eq."+group+"&id=eq."+id+"&limit=2",state.getString("access"),null));
+        if(rows.length()!=1)throw new IllegalArgumentException("Lançamento não encontrado ou indisponível.");
+        JSONObject row=rows.getJSONObject(0);if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||!id.equals(row.getString("id")))throw new MembershipFailure();
+        return row;
+    }
+    java.io.File downloadReceipt(android.content.Context context,JSONObject state,NativeStore store,String id) throws Exception {
+        checkedMember(state,store);JSONObject row=receiptRow(state,id);
+        String path=NativeReceiptPolicy.path(row.optString("receipt_url"),HOST),token=state.getString("access");
+        if(!"true".equals(request("/rest/v1/rpc/phase30_can_read_receipt",token,new JSONObject().put("p_path",path)).trim()))throw new IllegalArgumentException("Acesso ao comprovante não autorizado.");
+        HttpsURLConnection c=(HttpsURLConnection)new URL(HOST+"/storage/v1/object/authenticated/receipts/"+path).openConnection();
+        byte[] bytes;
+        try{
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);
+            c.setRequestProperty("apikey",BuildConfig.SUPABASE_PUBLIC_KEY);c.setRequestProperty("Authorization","Bearer "+token);
+            int status=c.getResponseCode();if(status<200||status>=300)throw new IllegalArgumentException("Comprovante indisponível ou acesso negado.");
+            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>10*1024*1024)throw new IllegalArgumentException("Comprovante de até 10 MB.");out.write(buf,0,n);}bytes=out.toByteArray();
+            }
+        }finally{c.disconnect();}
+        recheckMember(state);
+        if(!path.equals(NativeReceiptPolicy.path(receiptRow(state,id).optString("receipt_url"),HOST)))throw new IllegalArgumentException("Comprovante alterado. Consulte novamente.");
+        return NativeReceiptCache.create(context,path,bytes);
+    }
+    void changeReceipt(JSONObject state,NativeStore store,String id,long revision,String mime,byte[] bytes) throws Exception {
+        JSONObject member=checkedMember(state,store),row=receiptRow(state,id);
+        if(row.getLong("edit_revision")!=revision)throw new IllegalArgumentException("Lançamento alterado. Atualize o histórico.");
+        if(!NativeReceiptPolicy.canChange(member.optString("role"),state.getString("user"),row.optString("created_by",""),row.optString("status"),!row.isNull("card_reference_date")))throw new IllegalArgumentException("Sem permissão para alterar este comprovante.");
+        String path="phase16-"+UUID.randomUUID()+"."+NativeInvoicePolicy.extension(mime,bytes);
+        uploadReceipt(path,mime,bytes,state.getString("access"));
+        String reply=request("/rest/v1/rpc/phase16_receipt",state.getString("access"),new JSONObject().put("p_group",state.getString("group")).put("p_id",id).put("p_revision",revision).put("p_path",path));
+        new JSONArray("["+reply+"]").getLong(0);
+        recheckMember(state);
+        if(!path.equals(NativeReceiptPolicy.path(receiptRow(state,id).optString("receipt_url"),HOST)))throw new IllegalArgumentException("Alteração não confirmada. Atualize antes de repetir.");
+        state.remove("history");state.remove("calendar");state.remove("invoices");store.writeWithoutAlerts(state);
     }
     NativeReport report(JSONObject state,NativeStore store,NativeReport.Criteria criteria) throws Exception {
         refreshIfNeeded(state,store);
@@ -218,7 +310,7 @@ final class NativeApi {
         JSONArray rows=new JSONArray();
         for(int i=0;i<Math.min(NativeHistoryPolicy.PAGE_SIZE,raw.length());i++){
             JSONObject source=raw.getJSONObject(i),row=new JSONObject();
-            for(String k:new String[]{"id","financial_group_id","title","type","status","due_date","amount","category_name","wallet_name","created_by_name","card_id","recurrence_id","installment_info"})row.put(k,source.opt(k)==null?JSONObject.NULL:source.opt(k));
+            for(String k:new String[]{"id","financial_group_id","title","type","status","due_date","amount","category_name","wallet_name","created_by_name","created_by","edit_revision","card_reference_date","card_id","recurrence_id","installment_info"})row.put(k,source.opt(k)==null?JSONObject.NULL:source.opt(k));
             row.put("has_receipt",!source.isNull("receipt_url"));rows.put(row);
         }
         JSONObject result=new JSONObject().put("group",group).put("term",term).put("type",type).put("status",status).put("page",page).put("more",raw.length()>50&&page<NativeHistoryPolicy.MAX_PAGE).put("loaded",System.currentTimeMillis()).put("rows",rows);
@@ -510,7 +602,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary")||state.has("recurring")||state.has("history"))throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary")||state.has("recurring")||state.has("history")||state.has("inbox"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -520,6 +612,7 @@ final class NativeApi {
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
         JSONObject intelligence=state.optJSONObject("intelligence");if(intelligence!=null)validateIntelligence(intelligence,group);
         JSONObject boundary=state.optJSONObject("reminder_boundary");if(boundary!=null)validateReminderBoundary(boundary,group);
+        JSONObject inbox=state.optJSONObject("inbox");if(inbox!=null)validateInbox(inbox,group,user);
         JSONObject history=state.optJSONObject("history");if(history!=null)validateHistory(history,group);
         JSONObject recurrence=state.optJSONObject("recurring");if(recurrence!=null)validateRecurring(recurrence,group);
         JSONObject preferences=state.optJSONObject("reminder_preferences");if(preferences!=null)validateReminderPreferences(preferences,user);
@@ -557,7 +650,7 @@ final class NativeApi {
     private void uploadReceipt(String path,String mime,byte[] bytes,String token) throws Exception {
         checkCancelled();
         String ext=NativeInvoicePolicy.extension(mime,bytes);
-        if(!path.matches("phase15-[0-9a-f-]{36}\\."+ext))throw new java.io.IOException("Invalid receipt path");
+        if(!path.matches("phase(15|16)-[0-9a-f-]{36}\\."+ext))throw new java.io.IOException("Invalid receipt path");
         HttpsURLConnection c=(HttpsURLConnection)new URL(HOST+"/storage/v1/object/receipts/"+path).openConnection();
         try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("apikey",BuildConfig.SUPABASE_PUBLIC_KEY);c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type",mime);c.setRequestProperty("x-upsert","false");c.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}int code=c.getResponseCode();

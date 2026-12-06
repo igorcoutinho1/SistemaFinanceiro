@@ -67,7 +67,7 @@ final class NativeStore {
         try{NativeNotifications.resetDue(context);}catch(RuntimeException ignored){}
         file.delete();
         keyStore().deleteEntry(ALIAS);
-        NativeReportExport.cleanup(context,true);
+        NativeReportExport.cleanup(context,true);NativeReceiptCache.cleanup(context,true);
         NativeBackgroundSync.setEnabled(context,false);NativeBackgroundSync.clearLoginFlag(context);
     }}
 }

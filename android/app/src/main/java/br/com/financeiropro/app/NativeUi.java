@@ -45,6 +45,10 @@ final class NativeUi {
     private final BudgetSaver recurringSaver;
     interface ReportExporter {void export(NativeReport.Criteria criteria,java.util.function.Consumer<String> result);}
     private final ReportExporter reportExporter;
+    interface InboxReader {void read(String id,int page,java.util.function.Consumer<String> result);}
+    interface ReceiptOperator {void run(String id,long revision,android.net.Uri uri,boolean view,java.util.function.Consumer<String> result);}
+    private final InboxReader inboxReader;private final ReceiptOperator receiptOperator;
+    private boolean inboxOpen=false;private int inboxPage=0;
     private boolean recurringOpen=false;private int recurringPage=0;
     private boolean historyOpen=false;private int historyPage=0;private String historyTerm="",historyType="all",historyStatus="all";
     interface GoalSaver {void save(JSONObject payload,java.util.function.Consumer<String> result);}
@@ -71,7 +75,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver,BudgetSaver recurringSaver,ReportExporter reportExporter){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;this.recurringSaver=recurringSaver;this.reportExporter=reportExporter;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver,BudgetSaver recurringSaver,ReportExporter reportExporter,InboxReader inboxReader,ReceiptOperator receiptOperator){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;this.recurringSaver=recurringSaver;this.reportExporter=reportExporter;this.inboxReader=inboxReader;this.receiptOperator=receiptOperator;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -131,14 +135,14 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;recurringOpen=false;recurringPage=0;historyOpen=false;historyPage=0;historyTerm="";historyType="all";historyStatus="all";calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;recurringOpen=false;recurringPage=0;historyOpen=false;inboxOpen=false;inboxPage=0;historyPage=0;historyTerm="";historyType="all";historyStatus="all";calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
-        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","")+"|"+state.optString("recurring","")+"|"+state.optString("history","");
+        JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","")+"|"+state.optString("recurring","")+"|"+state.optString("history","")+"|"+state.optString("inbox","");
         boolean changed=!available||!key.equals(nextKey);
         available=true;updateQueueLine();validated=state.optLong("validated");month=state.optString("month");accountEmail=NativeProfile.clean(state.optString("account_email",""));member=NativeProfile.display(null,state.optString("label",""),accountEmail);familyCode=NativeIdentity.familyCode(state.optString("group"));accountRole=state.optString("role","");updateSubtitle();setStatus(message);
         if(!changed)return;
@@ -154,7 +158,8 @@ final class NativeUi {
     private String money(BigDecimal n){return currency.format(n);}
     private String date(String d){try{return LocalDate.parse(d).format(DateTimeFormatter.ofPattern("dd/MM/yyyy",BR));}catch(Exception e){return d;}}
     private void navigate(int tab){
-        if(tab==selected&&!goalsOpen&&!calendarOpen&&!recurringOpen&&!historyOpen)return;
+        if(tab==selected&&!goalsOpen&&!calendarOpen&&!recurringOpen&&!historyOpen&&!inboxOpen)return;
+        inboxOpen=false;
         historyOpen=false;
         recurringOpen=false;
         calendarOpen=false;
@@ -163,11 +168,12 @@ final class NativeUi {
         View focus=a.getCurrentFocus();if(focus!=null){((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
         selected=tab;render();if(tab==3&&available&&!busy)sync.run();
     }
-    boolean goHome(){if(historyOpen){historyOpen=false;render();return true;}if(recurringOpen){recurringOpen=false;render();return true;}if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
+    boolean goHome(){if(inboxOpen){inboxOpen=false;render();return true;}if(historyOpen){historyOpen=false;render();return true;}if(recurringOpen){recurringOpen=false;render();return true;}if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
         for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        if(inboxOpen&&available){inbox(scrollBody());return;}
         if(historyOpen&&available){history(scrollBody());return;}
         if(recurringOpen&&available){recurring(scrollBody());return;}
         if(calendarOpen&&available){calendar(scrollBody());return;}
@@ -732,7 +738,7 @@ final class NativeUi {
     }
     private void more(LinearLayout p){
         label(p,"Mais",23,fg,true,12);
-        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);control(p,"Despesas recorrentes",this::openRecurring,true);control(p,"Histórico de lançamentos",this::openHistory,true);control(p,"Relatórios PDF e CSV",this::openReports,true);}
+        if(available){control(p,"Calendário financeiro",this::openCalendar,true);control(p,"Caixinhas e metas financeiras",this::openGoals,true);control(p,"Despesas recorrentes",this::openRecurring,true);control(p,"Histórico de lançamentos",this::openHistory,true);control(p,"Relatórios PDF e CSV",this::openReports,true);JSONObject box=identity.optJSONObject("inbox");control(p,"Central de notificações"+(box!=null?" • "+box.optInt("unread")+" não lidas":""),this::openInbox,true);}
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
         if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
@@ -793,6 +799,64 @@ final class NativeUi {
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(updates,"Diagnóstico de avisos de versão",()->new AlertDialog.Builder(a,dialogTheme()).setTitle("Diagnóstico de atualizações").setMessage(NativeUpdater.diagnostics(a)).setPositiveButton("OK",null).show(),false);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);
+    }
+    int requestedInboxPage(){return inboxOpen?inboxPage:0;}
+    private void openInbox(){
+        if(!available||busy||editing())return;
+        historyOpen=false;recurringOpen=false;calendarOpen=false;goalsOpen=false;inboxOpen=true;inboxPage=0;render();sync.run();
+    }
+    private void inbox(LinearLayout p){
+        label(p,"Central de notificações",23,fg,true,6);
+        control(p,"Voltar",()->{inboxOpen=false;render();},false);control(p,"Atualizar avisos",sync,false);
+        JSONObject data=identity==null?null:identity.optJSONObject("inbox");
+        if(data==null||data.optInt("page",-1)!=inboxPage){label(p,"Página indisponível. Conecte-se para consultar.",14,muted,false,8);if(inboxPage>0)control(p,"Página anterior",()->moveInbox(inboxPage-1),false);return;}
+        label(p,data.optInt("unread")+" não lidas • Página "+(inboxPage+1),17,fg,true,6);
+        label(p,"Última consulta: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(data.optLong("loaded"))),12,muted,false,5);
+        if(data.optInt("unread")>0)control(p,"Marcar todas como lidas",()->new AlertDialog.Builder(a,dialogTheme()).setTitle("Marcar todos os avisos como lidos?").setMessage("A alteração também aparecerá na versão web.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",(d,w)->readInbox(null)).show(),false);
+        JSONArray items=data.optJSONArray("rows");if(items.length()==0)label(p,"Nenhuma notificação nesta página.",14,muted,false,8);
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);LinearLayout c=card(p,surface);boolean unread=item.isNull("read_at");
+            label(c,(unread?"Nova • ":"Lida • ")+item.optString("title"),16,unread?blue:fg,true,5);
+            label(c,item.optString("body"),14,fg,false,5);
+            String stamp=item.optString("created_at");try{stamp=java.time.OffsetDateTime.parse(stamp).atZoneSameInstant(java.time.ZoneId.of("America/Sao_Paulo")).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));}catch(Exception ignored){}
+            label(c,stamp,12,muted,false,5);
+            if(!item.isNull("delivery_result"))label(c,item.optString("delivery_result"),12,muted,false,5);
+            if(unread)control(c,"Marcar como lida",()->readInbox(item.optString("id")),false);
+        }
+        if(inboxPage>0)control(p,"Página anterior",()->moveInbox(inboxPage-1),false);
+        if(data.optBoolean("more"))control(p,"Próxima página",()->moveInbox(inboxPage+1),false);
+    }
+    private void moveInbox(int page){if(busy||page<0||page>3999)return;inboxPage=page;render();sync.run();}
+    private void readInbox(String id){if(!available||busy)return;inboxReader.read(id,inboxPage,msg->{if(msg!=null)Toast.makeText(a,msg,Toast.LENGTH_LONG).show();});}
+    private void receiptActions(LinearLayout c,JSONObject row){
+        if(identity==null)return;
+        boolean has=row.optBoolean("has_receipt")||!row.isNull("receipt_url");
+        if(has)control(c,"Ver comprovante",()->{
+            if(busy||!available)return;
+            new AlertDialog.Builder(a,dialogTheme()).setTitle("Abrir comprovante privado?").setMessage("O arquivo será baixado mediante autorização e aberto no visualizador escolhido. Esse aplicativo pode manter uma cópia.").setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(d,w)->receiptOperator.run(row.optString("id"),0,null,true,msg->{if(msg!=null)Toast.makeText(a,msg,Toast.LENGTH_LONG).show();})).show();
+        },false);
+        if(!row.isNull("edit_revision")&&NativeReceiptPolicy.canChange(accountRole,identity.optString("user"),row.optString("created_by",""),row.optString("status"),!row.isNull("card_reference_date")))control(c,has?"Substituir comprovante":"Anexar comprovante",()->receiptForm(row,has),false);
+    }
+    private void receiptForm(JSONObject row,boolean replacing){
+        if(!available||busy||editing())return;
+        selectedReceipt=null;
+        ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
+        label(form,row.optString("title"),16,fg,true,5);
+        label(form,!row.isNull("card_reference_date")?"A substituição afeta os lançamentos liquidados da mesma fatura.":"O arquivo será associado sem alterar valor ou situação.",14,muted,false,6);
+        label(form,"PDF, JPG, PNG ou WEBP até 10 MB. O arquivo anterior não será excluído automaticamente.",13,muted,false,8);
+        receiptLabel=label(form,"Nenhum comprovante selecionado",13,muted,false,5);
+        control(form,"Selecionar arquivo",()->{
+            try{android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);intent.setType("*/*");intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/jpeg","image/png","image/webp"});a.startActivityForResult(intent,81);}
+            catch(Exception ex){if(receiptLabel!=null)receiptLabel.setText("Seletor indisponível.");}
+        },false);
+        TextView error=label(form,"",13,red,true,5);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle(replacing?"Substituir comprovante":"Anexar comprovante").setView(view).setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",null).create();
+        entryDialog.setOnDismissListener(d->{entryDialog=null;selectedReceipt=null;receiptLabel=null;});entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(busy)return;if(selectedReceipt==null){error.setText("Selecione um arquivo.");return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            receiptOperator.run(row.optString("id"),row.optLong("edit_revision",-1),selectedReceipt,false,msg->{if(!dialog.isShowing())return;dialog.dismiss();Toast.makeText(a,msg==null?"Comprovante confirmado.":msg,Toast.LENGTH_LONG).show();});
+        });
     }
     private void openReports(){
         if(!available||busy||editing())return;
@@ -883,12 +947,12 @@ final class NativeUi {
             if(!item.isNull("created_by_name"))label(c,"Autor: "+item.optString("created_by_name"),13,muted,false,5);
             if(!item.isNull("recurrence_id"))label(c,"Despesa recorrente",12,muted,false,4);
             if(!item.isNull("installment_info"))label(c,item.optString("installment_info"),12,muted,false,4);
-            if(item.optBoolean("has_receipt"))label(c,"Comprovante registrado • visualização pela web nesta etapa",12,muted,false,5);
+            receiptActions(c,item);
             if(!item.isNull("due_date"))control(c,"Ver no calendário",()->openHistoryDate(item.optString("due_date")),false);
         }
         if(historyPage>0)control(p,"Página anterior",()->historyPage(historyPage-1),false);
         if(snapshot.optBoolean("more"))control(p,"Próxima página",()->historyPage(historyPage+1),false);
-        label(p,"Histórico somente para consulta. Edição e exclusão continuam nas telas já suportadas; comprovantes históricos pela web.",12,muted,false,8);
+        label(p,"Edição e exclusão de lançamentos continuam nas telas já suportadas. Comprovantes exigem conexão.",12,muted,false,8);
     }
     private void openHistoryDate(String value){
         if(busy||editing())return;

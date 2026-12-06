@@ -71,7 +71,7 @@ public final class MainActivity extends Activity {
         android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
         if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screenReceiver,filter);
         NativeNotifications.schedule(this);
-        worker.execute(()->{NativeUpdater.cleanupInstalled(this);NativeReportExport.cleanup(this,false);});
+        worker.execute(()->{NativeUpdater.cleanupInstalled(this);NativeReportExport.cleanup(this,false);NativeReceiptCache.cleanup(this,false);});
         updater=new NativeUpdater(this,this::network,()->foreground&&!busy&&(dashboard==null||!dashboard.editing()));
         if(store.exists())showLocked();else showLogin("");
     }
@@ -246,10 +246,11 @@ public final class MainActivity extends Activity {
         boolean intelligenceRequested=dashboard!=null&&dashboard.intelligenceRequested();
         int recurringPage=dashboard==null?-1:dashboard.requestedRecurringPage();
         JSONObject historyRequest=dashboard==null?null:dashboard.requestedHistory();
+        int inboxPage=dashboard==null?0:dashboard.requestedInboxPage();
         worker.execute(()->{
             try{
                 // Mutate a private copy, never the UI's current snapshot.
-                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest);
+                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest,inboxPage);
                 post(()->{state=next;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));
@@ -272,7 +273,7 @@ public final class MainActivity extends Activity {
     private void showDashboard(String message){
         if(relockRequired||!unlocked||(!foreground&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))){lockSession();return;}
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring,this::exportReport);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring,this::exportReport,this::markInbox,this::receiptOperation);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -290,6 +291,51 @@ public final class MainActivity extends Activity {
                 store.write(next);
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
+        });
+    }
+    private void markInbox(String id,int page,java.util.function.Consumer<String> result){
+        privateOperation((next)->{api.markInbox(next,store,id,page);return null;},result,false);
+    }
+    private void receiptOperation(String id,long revision,android.net.Uri uri,boolean view,java.util.function.Consumer<String> result){
+        privateOperation(next->{
+            if(view)return api.downloadReceipt(this,next,store,id);
+            if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("Selecione um arquivo.");
+            String mime=getContentResolver().getType(uri);
+            byte[] bytes;try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                if(in==null)throw new IllegalArgumentException("Arquivo indisponível.");
+                byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>10*1024*1024)throw new IllegalArgumentException("Comprovante de até 10 MB.");out.write(buf,0,n);}bytes=out.toByteArray();
+            }
+            api.changeReceipt(next,store,id,revision,mime,bytes);return null;
+        },result,!view);
+    }
+    interface PrivateOperation {java.io.File run(JSONObject next)throws Exception;}
+    private void privateOperation(PrivateOperation operation,java.util.function.Consumer<String> result,boolean refresh){
+        if(!foreground||busy||!unlocked||relockRequired||!deviceSecure()||!NativeApi.offlineAllowed(state,System.currentTimeMillis())||!network()){result.accept("Conecte-se e valide a sessão.");return;}
+        JSONObject current=state;long epoch=authEpoch;setBusy(true);
+        worker.execute(()->{
+            java.io.File output=null;String error=null;boolean denied=false;
+            try{output=operation.run(new JSONObject(current.toString()));}
+            catch(Exception ex){denied=ex instanceof NativeApi.MembershipFailure;if(denied){NativeBackgroundSync.revoke(this,store,current);error="Sessão ou vínculo alterado.";}
+                else error=ex instanceof IllegalArgumentException?ex.getMessage():"Operação não confirmada. Atualize a consulta antes de tentar novamente.";}
+            JSONObject recovered=null;try{if(store.exists())recovered=store.read();}catch(Exception ignored){}
+            final JSONObject latest=recovered;final java.io.File file=output;final String msg=error;final boolean revoked=denied;
+            handler.post(()->{
+                if(isFinishing()||isDestroyed()){if(file!=null)file.delete();return;}
+                state=latest;setBusy(false);
+                if(revoked||latest==null){if(file!=null)file.delete();if(dashboard!=null)dashboard.hideData("Sessão precisa de validação");showLogin("Entre novamente para validar a conta.");return;}
+                if(!foreground||!unlocked||relockRequired||epoch!=authEpoch||!deviceSecure()||!NativeApi.offlineAllowed(latest,System.currentTimeMillis())){if(file!=null)file.delete();result.accept("Operação interrompida para proteger a sessão. Consulte novamente.");return;}
+                if(msg!=null){result.accept(msg);return;}
+                if(file!=null){
+                    try{
+                        android.net.Uri content=androidx.core.content.FileProvider.getUriForFile(this,BuildConfig.APPLICATION_ID+".updates",file);
+                        Intent open=new Intent(Intent.ACTION_VIEW).setDataAndType(content,NativeReceiptPolicy.mime(file.getName())).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        open.setClipData(android.content.ClipData.newRawUri("Comprovante privado",content));
+                        startActivity(Intent.createChooser(open,"Abrir comprovante"));result.accept(null);
+                    }catch(RuntimeException ex){file.delete();result.accept("Nenhum visualizador compatível disponível.");}
+                    return;
+                }
+                result.accept(null);showDashboard("Operação confirmada");if(refresh&&network())sync();
+            });
         });
     }
     private void exportReport(NativeReport.Criteria criteria,java.util.function.Consumer<String> result){
