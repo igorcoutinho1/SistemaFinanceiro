@@ -85,8 +85,8 @@ final class NativeUi {
     private int dp(float n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
     private int color(String s){return Color.parseColor(s);}
     private void palette(){
-        dark=isDark(a);fg=DesignTokens.text(dark);bg=DesignTokens.background(dark);surface=DesignTokens.surface(dark);muted=DesignTokens.muted(dark);line=DesignTokens.border(dark);
-        blue=DesignTokens.accent(dark);green=DesignTokens.positive(dark);red=DesignTokens.negative(dark);
+        dark=isDark(a);fg=color(dark?"#F1F5F9":"#172033");bg=color(dark?"#101827":"#F3F6FA");surface=color(dark?"#1C2738":"#FFFFFF");muted=color(dark?"#B6C2D4":"#526078");line=color(dark?"#334155":"#DFE6EF");
+        blue=color(dark?"#93C5FD":"#1D4ED8");green=color(dark?"#4ADE80":"#166534");red=color(dark?"#FCA5A5":"#B91C1C");
     }
     private GradientDrawable shape(int fill,int radius,boolean stroke){
         GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(stroke)d.setStroke(dp(1),line);return d;
@@ -94,14 +94,14 @@ final class NativeUi {
     private void clickStyle(View v,int fill,int radius){v.setBackground(new RippleDrawable(ColorStateList.valueOf(color(dark?"#334155":"#DBEAFE")),shape(fill,radius,false),null));}
     private LinearLayout column(){LinearLayout v=new LinearLayout(a);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout row(){LinearLayout v=new LinearLayout(a);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
-    private TextView text(String value,int size,int c,boolean bold){TextView v=new TextView(a);v.setText(value);v.setTextSize(size);v.setTextColor(c);if(bold)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));v.setFontFeatureSettings("tnum");v.setIncludeFontPadding(true);return v;}
+    private TextView text(String value,int size,int c,boolean bold){TextView v=new TextView(a);v.setText(value);v.setTextSize(size);v.setTextColor(c);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);v.setIncludeFontPadding(true);return v;}
     private void add(LinearLayout p,View v,int margin){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(margin);p.addView(v,lp);}
     private TextView label(LinearLayout p,String s,int size,int c,boolean bold,int margin){TextView v=text(s,size,c,bold);add(p,v,margin);return v;}
     private void pad(View v,int n){v.setPadding(dp(n),dp(n),dp(n),dp(n));}
-    private LinearLayout card(LinearLayout parent,int fill){LinearLayout c=column();c.setBackground(shape(fill,DesignTokens.CARD_RADIUS,fill==surface));pad(c,DesignTokens.SPACE_4);add(parent,c,DesignTokens.SPACE_3);return c;}
+    private LinearLayout card(LinearLayout parent,int fill){LinearLayout c=column();c.setBackground(shape(fill,18,fill==surface));pad(c,16);add(parent,c,12);return c;}
     private TextView control(LinearLayout p,String title,Runnable action,boolean primary){
-        TextView v=text(title,15,primary?Color.WHITE:blue,true);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(DesignTokens.TOUCH_TARGET));pad(v,DesignTokens.SPACE_2);
-        clickStyle(v,primary?DesignTokens.ACTION:surface,DesignTokens.CONTROL_RADIUS);v.setOnClickListener(w->action.run());v.setFocusable(true);add(p,v,8);return v;
+        TextView v=text(title,15,primary?Color.WHITE:blue,true);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));pad(v,10);
+        clickStyle(v,primary?color("#1D4ED8"):surface,12);v.setOnClickListener(w->action.run());v.setFocusable(true);add(p,v,8);return v;
     }
     private void buildShell(){
         palette();root=column();root.setBackgroundColor(bg);
@@ -113,7 +113,7 @@ final class NativeUi {
             }else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
             return i;
         });
-        LinearLayout header=column();header.setBackgroundColor(surface);header.setPadding(dp(16),dp(12),dp(16),dp(8));add(root,header,0);
+        LinearLayout header=column();header.setBackgroundColor(surface);header.setPadding(dp(18),dp(12),dp(18),dp(10));add(root,header,0);
         LinearLayout top=row();add(header,top,5);
         LinearLayout brand=column();top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         label(brand,"Financeiro PRO",22,fg,true,0);
@@ -125,10 +125,10 @@ final class NativeUi {
         body=column();root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         nav=row();nav.setBackgroundColor(surface);nav.setPadding(dp(4),dp(4),dp(4),dp(4));add(root,nav,0);
         for(int i=0;i<TABS.length;i++){
-            final int tab=i;LinearLayout item=column();item.setGravity(Gravity.CENTER);item.setMinimumHeight(dp(64));item.setPadding(dp(4),dp(8),dp(4),dp(8));item.setFocusable(true);
+            final int tab=i;LinearLayout item=column();item.setGravity(Gravity.CENTER);item.setMinimumHeight(dp(62));item.setPadding(dp(2),dp(5),dp(2),dp(5));item.setFocusable(true);
             item.setContentDescription(TABS[i]);item.setOnClickListener(v->navigate(tab));
             TabIcon icon=new TabIcon(a,i);item.addView(icon,new LinearLayout.LayoutParams(dp(24),dp(24)));
-            TextView l=text(TABS[i],12,muted,false);l.setGravity(Gravity.CENTER);l.setMaxLines(2);item.addView(l,new LinearLayout.LayoutParams(-1,-2));
+            TextView l=text(TABS[i],11,muted,false);l.setGravity(Gravity.CENTER);l.setMaxLines(2);item.addView(l,new LinearLayout.LayoutParams(-1,-2));
             nav.addView(item,new LinearLayout.LayoutParams(0,-2,1));navItems[i]=item;navLabels[i]=l;icons[i]=icon;
         }
         a.setContentView(root);root.requestApplyInsets();setStatus(message);setBusy(busy);render();
@@ -175,7 +175,7 @@ final class NativeUi {
     boolean goHome(){if(adminOpen){adminOpen=false;render();return true;}if(inboxOpen){inboxOpen=false;render();return true;}if(historyOpen){historyOpen=false;render();return true;}if(recurringOpen){recurringOpen=false;render();return true;}if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
-        for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(DesignTokens.selection(dark)):surface,14);navLabels[i].setTextColor(active?blue:muted);navLabels[i].setTypeface(Typeface.create(active?"sans-serif-medium":"sans-serif",Typeface.NORMAL));icons[i].setTint(active?blue:muted);}
+        for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
         adminVisible=false;
         if(adminOpen&&available&&NativeAdminPolicy.admin(accountRole)){admin(scrollBody());return;}
@@ -194,7 +194,7 @@ final class NativeUi {
         NativeFinance.Summary s=NativeFinance.summarize(rows);
         label(p,"Visão geral",23,fg,true,4);label(p,"Olá, "+member+" • "+monthLabel(),14,muted,false,14);
         control(p,"Calendário financeiro",this::openCalendar,false);
-        LinearLayout hero=card(p,DesignTokens.ACTION);label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
+        LinearLayout hero=card(p,color("#1D4ED8"));label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
         NativePlanning.Result plan=NativePlanning.calculate(rows,calendarToday());
@@ -413,7 +413,7 @@ final class NativeUi {
         label(p,"Carteiras",23,fg,true,8);
         if(walletData==null){label(p,"Sincronize após instalar a Fase 34 para carregar os saldos.",14,muted,false,12);control(p,"Sincronizar agora",sync,true);return;}
         label(p,"Saldos acumulados até o fim de "+monthLabel(),13,muted,false,12);
-        LinearLayout summary=card(p,DesignTokens.ACTION);label(summary,"Saldo consolidado",14,color("#DBEAFE"),false,6);label(summary,money(decimal(walletData,"consolidated")),28,Color.WHITE,true,4);label(summary,"Saldo anterior: "+money(decimal(walletData,"previous")),13,color("#DBEAFE"),false,0);
+        LinearLayout summary=card(p,color("#1D4ED8"));label(summary,"Saldo consolidado",14,color("#DBEAFE"),false,6);label(summary,money(decimal(walletData,"consolidated")),28,Color.WHITE,true,4);label(summary,"Saldo anterior: "+money(decimal(walletData,"previous")),13,color("#DBEAFE"),false,0);
         LinearLayout balances=card(p,surface);label(balances,"Saldos por carteira",17,fg,true,8);renderBalances(balances);
         JSONObject b=walletData.optJSONObject("balances");if(b!=null)label(balances,"Conta Principal + Reserva (fora das caixinhas): "+money(decimal(b,"Conta Principal").add(decimal(b,"Reserva"))),13,muted,false,8);
         control(balances,"Transferir entre carteiras",this::openTransfer,true);
@@ -645,7 +645,7 @@ final class NativeUi {
         List<LocalDate> days=NativeCalendar.cells(calendarMonth);
         for(int i=0;i<days.size();i+=7){LinearLayout lineRow=row();add(grid,lineRow,3);for(int j=0;j<7;j++){
             LocalDate d=days.get(i+j);LinearLayout tile=column();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(68),1);lp.setMargins(dp(1),0,dp(1),0);lineRow.addView(tile,lp);if(d==null)continue;
-            NativeCalendar.Day day=result.days.get(d);clickStyle(tile,d.equals(calendarDay)?(DesignTokens.selection(dark)):bg,8);
+            NativeCalendar.Day day=result.days.get(d);clickStyle(tile,d.equals(calendarDay)?(dark?color("#263D5A"):color("#E6EEFF")):bg,8);
             TextView number=label(tile,String.valueOf(d.getDayOfMonth()),14,d.equals(calendarToday())?blue:fg,true,1);number.setGravity(Gravity.CENTER);
             String marks="";if(day!=null){boolean inc=false,exp=false,inv=false;for(NativeCalendar.Event ev:day.events.values()){inc|="income".equals(ev.kind);exp|="expense".equals(ev.kind);inv|="invoice".equals(ev.kind);}marks=(inc?"R ":"")+(exp?"D ":"")+(inv?"F ":"")+(day.overdue>0?"!":"");TextView mark=label(tile,marks.trim(),10,day.overdue>0?red:blue,true,1);mark.setGravity(Gravity.CENTER);TextView n=label(tile,String.valueOf(day.events.size()),10,muted,false,0);n.setGravity(Gravity.CENTER);}
             tile.setContentDescription(date(d.toString())+(day==null?", sem eventos":", "+day.events.size()+" eventos"+(day.overdue>0?", em atraso":"")));tile.setFocusable(true);tile.setOnClickListener(v->{calendarDay=d;render();});
@@ -681,7 +681,7 @@ final class NativeUi {
         JSONArray entries=goalData.optJSONArray("goals"),history=goalData.optJSONArray("history");JSONObject wallets=goalData.optJSONObject("wallets");
         BigDecimal total=BigDecimal.ZERO;Map<String,String> names=new HashMap<>();
         for(int i=0;i<entries.length();i++){JSONObject g=entries.optJSONObject(i);total=total.add(decimal(g,"balance"));names.put(g.optString("id"),g.optString("title"));}
-        LinearLayout summary=card(p,DesignTokens.ACTION);label(summary,"Total guardado",14,color("#DBEAFE"),false,5);label(summary,money(total),28,Color.WHITE,true,8);label(summary,"Conta Principal livre: "+money(decimal(wallets,"Conta Principal")),14,Color.WHITE,false,5);label(summary,"Reserva livre: "+money(decimal(wallets,"Reserva")),14,Color.WHITE,false,5);label(summary,"Posição de "+date(goalData.optString("today"))+" • Valores confirmados",12,color("#DBEAFE"),false,0);
+        LinearLayout summary=card(p,color("#1D4ED8"));label(summary,"Total guardado",14,color("#DBEAFE"),false,5);label(summary,money(total),28,Color.WHITE,true,8);label(summary,"Conta Principal livre: "+money(decimal(wallets,"Conta Principal")),14,Color.WHITE,false,5);label(summary,"Reserva livre: "+money(decimal(wallets,"Reserva")),14,Color.WHITE,false,5);label(summary,"Posição de "+date(goalData.optString("today"))+" • Valores confirmados",12,color("#DBEAFE"),false,0);
         if(NativeGoalPolicy.manages(accountRole))control(p,"+ Nova caixinha",()->openGoal(null),true);
         if(entries.length()==0)label(p,"Nenhuma caixinha criada.",14,muted,false,8);
         for(int i=0;i<entries.length();i++){
