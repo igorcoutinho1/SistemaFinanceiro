@@ -1,0 +1,4 @@
+# Unslop Android — fase 1 / 2.0.1-beta
+Base 2.0.0-beta, commit 9267b737d98b37555732eda74ab4ee02d9a2e6ce. Metodologia [Unslop de Damir Sokolovsky](https://github.com/heydamir/unslop), CC BY 4.0.
+Tokens espelham frontend/css/tokens.css na branch web: superfícies neutras, azul de ação e verde/vermelho semânticos, controles 8dp, cartões 16dp, alvos 48dp. Tipografia de peso médio, números tabulares, seleção e autenticação usam a mesma paleta. Não altera fluxos, dados, API, criptografia, RLS, updater ou assinatura.
+CI exclusiva da branch: testes existentes, contraste, lint, upgrade do APK oficial 2.0.0 no emulador API 36; somente artifacts, sem job de publicação. Homologação visual e conta real pendentes.
