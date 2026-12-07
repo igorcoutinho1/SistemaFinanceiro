@@ -6,6 +6,8 @@ public class DesignTokensTest {
     public static void main(String[] args){
         for(boolean dark:new boolean[]{false,true}){
             contrast(DesignTokens.text(dark),DesignTokens.surface(dark));
+            double x=lum(DesignTokens.fieldBorder(dark)),y=lum(DesignTokens.surface(dark));
+            if((Math.max(x,y)+.05)/(Math.min(x,y)+.05)<3)throw new AssertionError("Field border contrast");
             contrast(DesignTokens.muted(dark),DesignTokens.background(dark));
             contrast(DesignTokens.accent(dark),DesignTokens.surface(dark));
             contrast(DesignTokens.positive(dark),DesignTokens.surface(dark));

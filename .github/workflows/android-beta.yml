@@ -125,15 +125,15 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-2.0.1-beta.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-2.0.1-beta.apk > dist/assinatura.txt
-          (cd dist && sha256sum Financeiro-PRO-2.0.1-beta.apk > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-2.0.1-beta.apk > dist/apk-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-2.0.2-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-2.0.2-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-2.0.2-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-2.0.2-beta.apk > dist/apk-info.txt
           grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
-          grep -F "versionName='2.0.1-beta'" dist/apk-info.txt
-          grep -F "versionCode='32'" dist/apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-2.0.1-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F "versionName='2.0.2-beta'" dist/apk-info.txt
+          grep -F "versionCode='33'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-2.0.2-beta.apk AndroidManifest.xml > dist/manifest-info.txt
           grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
           if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
           grep -F 'android.permission.INTERNET' dist/manifest-info.txt
@@ -198,7 +198,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Financeiro-PRO-Android-Nativo-Beta
-          path: dist/Financeiro-PRO-2.0.1-beta.apk
+          path: dist/Financeiro-PRO-2.0.2-beta.apk
           if-no-files-found: error
           retention-days: 30
       - name: Relatorios tecnicos separados
@@ -214,11 +214,11 @@ jobs:
         if: steps.signing.outputs.signed == 'true'
         run: |
           mkdir -p update-dist
-          cp dist/Financeiro-PRO-2.0.1-beta.apk update-dist/Financeiro-PRO-android-32.apk
+          cp dist/Financeiro-PRO-2.0.2-beta.apk update-dist/Financeiro-PRO-android-33.apk
           python3 - <<'PY'
           import hashlib,json,pathlib
-          p=pathlib.Path('update-dist/Financeiro-PRO-android-32.apk')
-          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':32,'versionName':'2.0.1-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-33.apk')
+          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':33,'versionName':'2.0.2-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
           pathlib.Path('update-dist/update.json').write_text(json.dumps(manifest),encoding='utf-8')
           PY
       - uses: actions/upload-artifact@v4

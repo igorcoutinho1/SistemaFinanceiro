@@ -113,7 +113,7 @@ final class NativeUi {
             }else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
             return i;
         });
-        LinearLayout header=column();header.setBackgroundColor(surface);header.setPadding(dp(18),dp(12),dp(18),dp(10));add(root,header,0);
+        LinearLayout header=column();header.setBackgroundColor(surface);header.setPadding(dp(16),dp(12),dp(16),dp(8));add(root,header,0);
         LinearLayout top=row();add(header,top,5);
         LinearLayout brand=column();top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         label(brand,"Financeiro PRO",22,fg,true,0);
@@ -125,10 +125,10 @@ final class NativeUi {
         body=column();root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         nav=row();nav.setBackgroundColor(surface);nav.setPadding(dp(4),dp(4),dp(4),dp(4));add(root,nav,0);
         for(int i=0;i<TABS.length;i++){
-            final int tab=i;LinearLayout item=column();item.setGravity(Gravity.CENTER);item.setMinimumHeight(dp(62));item.setPadding(dp(2),dp(5),dp(2),dp(5));item.setFocusable(true);
+            final int tab=i;LinearLayout item=column();item.setGravity(Gravity.CENTER);item.setMinimumHeight(dp(64));item.setPadding(dp(4),dp(8),dp(4),dp(8));item.setFocusable(true);
             item.setContentDescription(TABS[i]);item.setOnClickListener(v->navigate(tab));
             TabIcon icon=new TabIcon(a,i);item.addView(icon,new LinearLayout.LayoutParams(dp(24),dp(24)));
-            TextView l=text(TABS[i],11,muted,false);l.setGravity(Gravity.CENTER);l.setMaxLines(2);item.addView(l,new LinearLayout.LayoutParams(-1,-2));
+            TextView l=text(TABS[i],12,muted,false);l.setGravity(Gravity.CENTER);l.setMaxLines(2);item.addView(l,new LinearLayout.LayoutParams(-1,-2));
             nav.addView(item,new LinearLayout.LayoutParams(0,-2,1));navItems[i]=item;navLabels[i]=l;icons[i]=icon;
         }
         a.setContentView(root);root.requestApplyInsets();setStatus(message);setBusy(busy);render();
@@ -175,7 +175,7 @@ final class NativeUi {
     boolean goHome(){if(adminOpen){adminOpen=false;render();return true;}if(inboxOpen){inboxOpen=false;render();return true;}if(historyOpen){historyOpen=false;render();return true;}if(recurringOpen){recurringOpen=false;render();return true;}if(calendarOpen){calendarOpen=false;render();return true;}if(goalsOpen){goalsOpen=false;render();return true;}if(selected==0)return false;navigate(0);return true;}
     private void render(){
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
-        for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(DesignTokens.selection(dark)):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
+        for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(DesignTokens.selection(dark)):surface,14);navLabels[i].setTextColor(active?blue:muted);navLabels[i].setTypeface(Typeface.create(active?"sans-serif-medium":"sans-serif",Typeface.NORMAL));icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
         adminVisible=false;
         if(adminOpen&&available&&NativeAdminPolicy.admin(accountRole)){admin(scrollBody());return;}

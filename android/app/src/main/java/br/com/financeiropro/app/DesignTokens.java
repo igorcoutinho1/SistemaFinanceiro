@@ -9,6 +9,7 @@ final class DesignTokens {
     static int surface(boolean dark){return dark?0xFF1C2027:WHITE;}
     static int text(boolean dark){return dark?0xFFF1F3F6:0xFF18212E;}
     static int muted(boolean dark){return dark?0xFFBAC3D0:0xFF475569;}
+    static int fieldBorder(boolean dark){return dark?0xFF8794A5:0xFF64748B;}
     static int border(boolean dark){return dark?0xFF414956:0xFFD5DBE3;}
     static int accent(boolean dark){return dark?0xFF93B9FF:ACTION;}
     static int positive(boolean dark){return dark?0xFF86EFAC:0xFF166534;}

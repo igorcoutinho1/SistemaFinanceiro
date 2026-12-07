@@ -126,28 +126,29 @@ public final class MainActivity extends Activity {
             else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
         FrameLayout center=new FrameLayout(this);center.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(center,new ScrollView.LayoutParams(-1,-2));
-        layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(24),dp(20),dp(24),dp(22));layout.setBackground(authShape(card,border,DesignTokens.CARD_RADIUS));layout.setElevation(dp(dark?0:2));
+        layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(24),dp(24),dp(24),dp(24));layout.setBackground(authShape(card,border,DesignTokens.CARD_RADIUS));layout.setElevation(0);
         final LinearLayout authCard=layout;
         center.addView(authCard,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
         center.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int target=Math.min(dp(430),Math.max(1,r-l-center.getPaddingLeft()-center.getPaddingRight()));if(authCard.getLayoutParams().width!=target){android.view.ViewGroup.LayoutParams lp=authCard.getLayoutParams();lp.width=target;authCard.setLayoutParams(lp);}});
-        TextView theme=label(layout,dark?"Tema claro":"Tema escuro",13,DesignTokens.accent(dark));theme.setGravity(android.view.Gravity.END);theme.setMinHeight(dp(44));theme.setFocusable(true);
+        TextView theme=label(layout,dark?"Tema claro":"Tema escuro",13,DesignTokens.accent(dark));theme.setGravity(android.view.Gravity.END);theme.setMinHeight(dp(48));theme.setFocusable(true);
         theme.setOnClickListener(v->{if(busy)return;String typedEmail=email==null?"":email.getText().toString();boolean loginScreen=email!=null;getSharedPreferences("native_appearance",MODE_PRIVATE).edit().putInt("theme",dark?1:2).apply();if(loginScreen){showLogin("Tema alterado. Digite novamente a senha.");email.setText(typedEmail);}else showLocked();});
-        NativeLoginMark logo=new NativeLoginMark(this);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(76),dp(76));lp.gravity=android.view.Gravity.CENTER_HORIZONTAL;lp.bottomMargin=dp(12);layout.addView(logo,lp);
-        TextView brand=label(layout,"Financeiro PRO",28,DesignTokens.accent(dark));brand.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);brand.setGravity(android.view.Gravity.CENTER);
-        label(layout,subtitle,14,muted).setGravity(android.view.Gravity.CENTER);
+        NativeLoginMark logo=new NativeLoginMark(this);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(56),dp(56));lp.gravity=android.view.Gravity.START;lp.bottomMargin=dp(12);layout.addView(logo,lp);
+        TextView brand=label(layout,"Financeiro PRO",16,fg);brand.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));brand.setGravity(android.view.Gravity.START);
+        TextView heading=label(layout,subtitle.equals("Dados locais protegidos")?"Dados locais protegidos":"Acesse sua conta",28,fg);heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));heading.setAccessibilityHeading(true);
+        if(!subtitle.equals("Dados locais protegidos"))label(layout,subtitle,16,muted).setGravity(android.view.Gravity.START);
         authProgress=new ProgressBar(this);LinearLayout.LayoutParams progressParams=new LinearLayout.LayoutParams(dp(32),dp(32));progressParams.gravity=android.view.Gravity.CENTER_HORIZONTAL;layout.addView(authProgress,progressParams);authProgress.setVisibility(View.GONE);
         status=label(layout,"",14,muted);status.setGravity(android.view.Gravity.CENTER);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         layout.setFocusableInTouchMode(true);setContentView(scroll);layout.requestFocus();scroll.requestApplyInsets();
         action=null;logout=null;email=null;password=null;
     }
     private TextView label(LinearLayout parent,String text,int size,int color){
-        TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);v.setPadding(0,dp(7),0,dp(7));parent.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;
+        TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);v.setPadding(0,dp(4),0,dp(4));parent.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;
     }
     private Button button(String text,Runnable run){
         Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(52));b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(DesignTokens.ACTION));b.setTextColor(Color.WHITE);b.setOnClickListener(v->run.run());layout.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;
     }
     private EditText field(String hint,int type){
-        EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setInputType(type);e.setTextColor(fg);e.setHintTextColor(muted);e.setSaveEnabled(false);e.setMinHeight(dp(50));e.setPadding(dp(12),dp(8),dp(12),dp(8));e.setBackground(authShape(bg,DesignTokens.border(NativeUi.isDark(this)),DesignTokens.CONTROL_RADIUS));return e;
+        EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setInputType(type);e.setTextColor(fg);e.setHintTextColor(muted);e.setSaveEnabled(false);e.setMinHeight(dp(50));e.setPadding(dp(12),dp(8),dp(12),dp(8));e.setBackground(authShape(bg,DesignTokens.fieldBorder(NativeUi.isDark(this)),DesignTokens.CONTROL_RADIUS));return e;
     }
     private void setPasswordVisible(boolean visible){
         if(password==null)return;
@@ -157,12 +158,12 @@ public final class MainActivity extends Activity {
         if(passwordToggle!=null){passwordToggle.setText(visible?"Ocultar":"Mostrar");passwordToggle.setContentDescription(visible?"Ocultar senha":"Mostrar senha");}
     }
     private void showLogin(String message){
-        unlocked=false;relockRequired=false;screen("Organize suas finanças, juntos.");status.setText(message);
-        label(layout,"E-mail",14,fg);email=field("seu@email.com",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);layout.addView(email,new LinearLayout.LayoutParams(-1,-2));
-        label(layout,"Senha",14,fg);LinearLayout passRow=new LinearLayout(this);passRow.setOrientation(LinearLayout.HORIZONTAL);passRow.setGravity(android.view.Gravity.CENTER_VERTICAL);layout.addView(passRow,new LinearLayout.LayoutParams(-1,-2));
-        password=field("Sua senha",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setTypeface(android.graphics.Typeface.DEFAULT);passRow.addView(password,new LinearLayout.LayoutParams(0,-2,1));
-        passwordToggle=new TextView(this);passwordToggle.setTextColor(DesignTokens.accent(NativeUi.isDark(this)));passwordToggle.setTextSize(13);passwordToggle.setGravity(android.view.Gravity.CENTER);passwordToggle.setMinHeight(dp(48));passwordToggle.setPadding(dp(10),0,0,0);passwordToggle.setFocusable(true);passRow.addView(passwordToggle,new LinearLayout.LayoutParams(-2,-2));passwordToggle.setOnClickListener(v->{if(!busy)setPasswordVisible(!passwordVisible);});setPasswordVisible(false);
-        TextView forgot=label(layout,"Esqueceu a senha?",13,DesignTokens.accent(NativeUi.isDark(this)));forgot.setGravity(android.view.Gravity.END);forgot.setMinHeight(dp(44));forgot.setOnClickListener(v->recoverPassword());
+        unlocked=false;relockRequired=false;screen("Organize suas finanças em família.");status.setText(message);
+        TextView emailLabel=label(layout,"E-mail",14,fg);email=field("seu@email.com",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);email.setId(View.generateViewId());emailLabel.setLabelFor(email.getId());layout.addView(email,new LinearLayout.LayoutParams(-1,-2));
+        TextView passLabel=label(layout,"Senha",14,fg);LinearLayout passRow=new LinearLayout(this);passRow.setOrientation(LinearLayout.HORIZONTAL);passRow.setGravity(android.view.Gravity.CENTER_VERTICAL);layout.addView(passRow,new LinearLayout.LayoutParams(-1,-2));
+        password=field("Sua senha",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setId(View.generateViewId());passLabel.setLabelFor(password.getId());password.setTypeface(android.graphics.Typeface.DEFAULT);passRow.addView(password,new LinearLayout.LayoutParams(0,-2,1));
+        passwordToggle=new TextView(this);passwordToggle.setTextColor(DesignTokens.accent(NativeUi.isDark(this)));passwordToggle.setTextSize(14);passwordToggle.setMinWidth(dp(72));passwordToggle.setGravity(android.view.Gravity.CENTER);passwordToggle.setMinHeight(dp(48));passwordToggle.setPadding(dp(8),0,dp(8),0);passwordToggle.setBackground(authShape(DesignTokens.surface(NativeUi.isDark(this)),DesignTokens.fieldBorder(NativeUi.isDark(this)),DesignTokens.CONTROL_RADIUS));passwordToggle.setFocusable(true);passRow.addView(passwordToggle,new LinearLayout.LayoutParams(-2,-2));passwordToggle.setOnClickListener(v->{if(!busy)setPasswordVisible(!passwordVisible);});setPasswordVisible(false);
+        TextView forgot=label(layout,"Esqueci minha senha",14,DesignTokens.accent(NativeUi.isDark(this)));forgot.setGravity(android.view.Gravity.END);forgot.setMinHeight(dp(48));forgot.setFocusable(true);forgot.setOnClickListener(v->recoverPassword());
         email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
         action=button("Entrar",()->login());
         button("Verificar atualizações",()->updater.check(true));
