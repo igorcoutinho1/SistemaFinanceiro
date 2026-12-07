@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Financeiro PRO 1.0</title>
+    <title>Financeiro PRO 1.1.0</title>
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/components.css">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#f4f5f7">
     <script src="js/appearance.js"></script>
@@ -15,7 +16,7 @@
     <div id="auth-container" class="auth-wrapper">
         <div id="login-view" class="auth-box animate-fade-in">
             <div class="auth-appearance"><button type="button" class="theme-toggle" data-theme-toggle aria-label="Alternar tema">Tema escuro</button></div>
-            <div class="login-mark" aria-hidden="true"><svg viewBox="0 0 72 72" width="72" height="72"><rect x="2" y="2" width="68" height="68" rx="18" fill="var(--primary)"/><g fill="white"><rect class="login-bar" x="16" y="39" width="10" height="16" rx="3"/><rect class="login-bar" x="31" y="29" width="10" height="26" rx="3"/><rect class="login-bar" x="46" y="18" width="10" height="37" rx="3"/></g></svg></div>
+            <div class="login-mark" aria-hidden="true"><svg viewBox="0 0 72 72" width="72" height="72"><rect x="2" y="2" width="68" height="68" rx="18" fill="var(--action-bg)"/><g fill="white"><rect class="login-bar" x="16" y="39" width="10" height="16" rx="3"/><rect class="login-bar" x="31" y="29" width="10" height="26" rx="3"/><rect class="login-bar" x="46" y="18" width="10" height="37" rx="3"/></g></svg></div>
             <h2>Financeiro PRO</h2>
             <p id="auth-subtitle" class="subtitle">Organize suas finanças, juntos.</p>
             <div id="login-progress" class="login-progress" hidden role="status" aria-live="polite">
@@ -24,21 +25,21 @@
                 <p id="login-progress-detail" class="report-muted">Verificando sua sessão com segurança.</p>
             </div>
             <form id="login-form">
-                <div class="input-group"><label>E-mail</label><input type="email" id="login-email" autocomplete="username" required></div>
-                <div class="input-group"><label>Senha</label><input type="password" id="login-password" autocomplete="current-password" required></div>
+                <div class="input-group"><label for="login-email">E-mail</label><input type="email" id="login-email" autocomplete="username" required></div>
+                <div class="input-group"><label for="login-password">Senha</label><input type="password" id="login-password" autocomplete="current-password" required></div>
                 <div style="text-align: right; margin-top: -10px; margin-bottom: 15px;"><a href="#" id="show-forgot" style="font-size: 12px; color: var(--primary); font-weight: bold; text-decoration: none;">Esqueceu a senha?</a></div>
                 <button type="submit" id="login-submit" class="btn primary">Entrar</button>
                 <p class="toggle-auth">Não tem conta? <a href="#" id="show-register">Cadastre-se</a></p>
             </form>
             <form id="register-form" style="display: none;">
-                <div class="input-group"><label>Nome Completo</label><input type="text" id="reg-name" required></div>
-                <div class="input-group"><label>E-mail</label><input type="email" id="reg-email" required></div>
-                <div class="input-group"><label>Senha</label><input type="password" id="reg-password" autocomplete="new-password" minlength="8" required></div>
+                <div class="input-group"><label for="reg-name">Nome Completo</label><input type="text" id="reg-name" required></div>
+                <div class="input-group"><label for="reg-email">E-mail</label><input type="email" id="reg-email" required></div>
+                <div class="input-group"><label for="reg-password">Senha</label><input type="password" id="reg-password" autocomplete="new-password" minlength="8" required></div>
                 <button type="submit" class="btn primary">Criar Conta</button>
                 <p class="toggle-auth">Já tem conta? <a href="#" id="show-login-from-reg">Faça Login</a></p>
             </form>
             <form id="forgot-form" style="display: none;">
-                <div class="input-group"><label>E-mail cadastrado</label><input type="email" id="forgot-email" required></div>
+                <div class="input-group"><label for="forgot-email">E-mail cadastrado</label><input type="email" id="forgot-email" required></div>
                 <button type="submit" class="btn primary">Enviar Link</button>
                 <p class="toggle-auth"><a href="#" id="show-login-from-forgot">Voltar</a></p>
             </form>
@@ -50,7 +51,7 @@
         <aside class="sidebar">
             <div class="brand">
                 <h2>Financeiro PRO</h2>
-                <p class="phase30-version">V1.0.0</p>
+                <p class="phase30-version">v1.1.0</p>
                 <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="main-menu" aria-expanded="false">☰ Menu</button>
                 <p id="user-name" class="user-name"></p>
                 <span id="user-role-badge" class="badge badge-paid" style="display: inline-block; margin-top: 6px; font-size: 11px;"></span>
@@ -58,18 +59,18 @@
                 <button type="button" id="sync-now" class="btn outline phase29-sync" aria-label="Atualizar dados financeiros">↻ Atualizar dados</button>
             </div>
             <nav class="menu" id="main-menu" aria-label="Menu principal">
-                <button class="menu-item active" data-target="view-dashboard" aria-current="page">📊 Visão geral</button>
-                <button class="menu-item" data-target="view-transactions">💸 Lançamentos</button>
-                <button class="menu-item" data-target="view-calendar">📅 Calendário financeiro</button>
-                <button class="menu-item" data-target="view-intelligence">💡 Inteligência financeira</button>
-                <button class="menu-item" data-target="view-family-analysis">👥 Planejamento familiar</button>
-                <button class="menu-item" data-target="view-reports">📈 Relatórios</button>
-                <button class="menu-item" data-target="view-wallets">💳 Carteiras e Faturas</button>
-                <button class="menu-item" data-target="view-history">🔎 Busca Global</button>
-                <button class="menu-item" data-target="view-goals">🎯 Caixinhas e Metas</button>
-                <button id="menu-admin" class="menu-item" data-target="view-admin" hidden>🛡️ Auditoria e Backup</button>
-                <button class="menu-item" data-target="view-notifications">🔔 Notificações <span id="notify-count" class="phase20-count" hidden>0</span></button>
-                <button class="menu-item" data-target="view-settings">⚙️ Configurações</button>
+                <button class="menu-item active" data-target="view-dashboard" aria-current="page"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="ds-menu-label">Visão geral</span></button>
+                <button class="menu-item" data-target="view-transactions"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4"/></svg><span class="ds-menu-label">Lançamentos</span></button>
+                <button class="menu-item" data-target="view-calendar"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg><span class="ds-menu-label">Calendário financeiro</span></button>
+                <button class="menu-item" data-target="view-intelligence"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17l6-6 4 4 8-8m-5 0h5v5"/></svg><span class="ds-menu-label">Inteligência financeira</span></button>
+                <button class="menu-item" data-target="view-family-analysis"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></svg><span class="ds-menu-label">Planejamento familiar</span></button>
+                <button class="menu-item" data-target="view-reports"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 3v18h17M8 17v-5m5 5V8m5 9V5"/></svg><span class="ds-menu-label">Relatórios</span></button>
+                <button class="menu-item" data-target="view-wallets"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h4"/></svg><span class="ds-menu-label">Carteiras e Faturas</span></button>
+                <button class="menu-item" data-target="view-history"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span class="ds-menu-label">Busca Global</span></button>
+                <button class="menu-item" data-target="view-goals"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span class="ds-menu-label">Caixinhas e Metas</span></button>
+                <button id="menu-admin" class="menu-item" data-target="view-admin" hidden><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span class="ds-menu-label">Auditoria e Backup</span></button>
+                <button class="menu-item" data-target="view-notifications"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="ds-menu-label">Notificações</span> <span id="notify-count" class="phase20-count" hidden>0</span></button>
+                <button class="menu-item" data-target="view-settings"><svg class="ds-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="8"/></svg><span class="ds-menu-label">Configurações</span></button>
             </nav>
             <div class="sidebar-footer">
                 <button type="button" class="theme-toggle" data-theme-toggle aria-label="Alternar tema">Tema escuro</button>

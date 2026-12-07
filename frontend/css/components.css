@@ -1,0 +1,22 @@
+/* Financeiro PRO: base compartilhada, fase 1. */
+body{font-variant-numeric:tabular-nums}
+.app-view h1,.auth-box h2,.brand h2{font-weight:var(--weight-emphasis)}
+.card h3,.form-card h3,.summary-card h4,.input-group label,.menu-item,.btn{font-weight:var(--weight-medium)}
+.summary-card h2,.balance-context strong,.amount-positive,.amount-negative,.amount-neutral{font-weight:var(--weight-emphasis)}
+.input-group{margin-bottom:var(--space-4)}
+.input-group label{margin-bottom:var(--space-2);letter-spacing:normal}
+.btn{gap:var(--space-2);border-radius:var(--control-radius);min-height:var(--touch-target)}
+.btn-icon,.theme-toggle,.nav-toggle{border-radius:var(--control-radius)}
+.card,.form-card,.summary-card{border-radius:var(--card-radius)}
+.summary-cards,.form-grid{gap:var(--space-4)}
+.expense-item{padding:var(--space-4);border-radius:var(--control-radius);gap:var(--space-3)}
+.item-header,.item-meta,.actions-cell{gap:var(--space-2)}
+.menu-item{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3);border-radius:var(--control-radius);min-height:var(--touch-target)}
+.menu-item .ds-icon{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.menu-item .ds-menu-label{min-width:0;overflow-wrap:anywhere}
+.phase20-count{border-radius:var(--control-radius)}
+.auth-box{border-radius:var(--card-radius)}
+.auth-box .subtitle{margin-bottom:var(--space-6)}
+.login-mark{margin-bottom:var(--space-4)}
+@media(max-width:600px){.summary-cards{gap:var(--space-3)}.summary-card{padding:var(--space-3)}.expense-item{padding:var(--space-3)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
