@@ -1,0 +1,2 @@
+# Fase 2 Android 2.0.2-beta
+Login minimalista em uma coluna, identidade azul, títulos e marca alinhados, campos com borda de contraste reforçada, rótulos associados e botão de senha ampliado. Mantém autenticação, recuperação, PIN/biometria conforme implementação existente, troca de conta, fila offline, updater e assinatura. Barra inferior com alvos e rótulos revisados. Teste de upgrade usa APK oficial 2.0.0 (2.0.1 não publicada), sem publicação. Metodologia Unslop (Damir Sokolovsky, CC BY 4.0) e Impeccable; detector indisponível. Homologação visual e conta real pendentes.

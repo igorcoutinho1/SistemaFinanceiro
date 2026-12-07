@@ -1,0 +1,230 @@
+name: Android Unslop - validacao privada de release
+on:
+  push:
+    branches: [feature/unslop-android-design-system]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-beta-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Verificar arquivos sensíveis
+        run: python3 scripts/check_secrets.py
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Instalar SDK
+        run: |
+          set -eu
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Testar modelo financeiro nativo
+        run: |
+          mkdir -p /tmp/native-finance-tests
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeFinance.java android/tests/NativeFinanceTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeFinanceTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeDraft.java android/tests/NativeDraftTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeDraftTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeIdentity.java android/tests/NativeIdentityTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeIdentityTest
+          javac -cp /tmp/native-finance-tests -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeMutationPolicy.java android/tests/NativeMutationPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeMutationPolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeWalletPolicy.java android/tests/NativeWalletPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeWalletPolicyTest
+          javac -cp /tmp/native-finance-tests -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeProfile.java android/app/src/main/java/br/com/financeiropro/app/NativeCardPolicy.java android/tests/NativeCardProfileTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeCardProfileTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeInvoicePolicy.java android/tests/NativeInvoicePolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeInvoicePolicyTest
+          javac -cp /tmp/native-finance-tests -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeGoalPolicy.java android/tests/NativeGoalPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeGoalPolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeCalendar.java android/tests/NativeCalendarTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeCalendarTest
+          javac -cp /tmp/native-finance-tests -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativePlanning.java android/tests/NativePlanningTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativePlanningTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeIntelligence.java android/tests/NativeIntelligenceTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeIntelligenceTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeAccessPolicy.java android/tests/NativeAccessPolicyTest.java android/app/src/main/java/br/com/financeiropro/app/NativeReminderPolicy.java android/tests/NativeReminderPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeAccessPolicyTest
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeReminderPolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeSyncGate.java android/tests/NativeSyncGateTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeSyncGateTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeSyncPolicy.java android/tests/NativeSyncPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeSyncPolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeUpdatePolicy.java android/tests/NativeUpdatePolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeUpdatePolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeRecurringPolicy.java android/tests/NativeRecurringPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeRecurringPolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeHistoryPolicy.java android/tests/NativeHistoryPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeHistoryPolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeReport.java android/tests/NativeReportTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeReportTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeReceiptPolicy.java android/tests/NativeReceiptPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeReceiptPolicyTest
+          javac -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeAdminPolicy.java android/tests/NativeAdminPolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeAdminPolicyTest
+          javac -cp /tmp/native-finance-tests -d /tmp/native-finance-tests android/app/src/main/java/br/com/financeiropro/app/NativeReleasePolicy.java android/tests/NativeReleasePolicyTest.java
+          java -cp /tmp/native-finance-tests br.com.financeiropro.app.NativeReleasePolicyTest
+      - name: Testar contrato visual
+        run: |
+          mkdir -p /tmp/design-tests
+          javac -d /tmp/design-tests android/app/src/main/java/br/com/financeiropro/app/DesignTokens.java android/tests/DesignTokensTest.java
+          java -cp /tmp/design-tests br.com.financeiropro.app.DesignTokensTest
+      - name: Preparar assinatura permanente
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64$KEYSTORE_PASS$KEY_ALIAS$KEY_PASS" ]; then
+            echo "::error::Assinatura permanente obrigatória para o teste de atualização."
+            exit 1
+          fi
+          test -n "$KEYSTORE_B64" && test -n "$KEYSTORE_PASS" && test -n "$KEY_ALIAS" && test -n "$KEY_PASS"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/financeiro-beta.p12"
+          keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/financeiro-beta.p12" -storepass:env KEYSTORE_PASS -alias "$KEY_ALIAS" > /dev/null
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Compilar e validar
+        working-directory: android
+        env:
+          FINANCEIRO_SIGNING_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FINANCEIRO_SIGNING_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FINANCEIRO_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -f "$RUNNER_TEMP/financeiro-beta.p12" ]; then
+            export FINANCEIRO_SIGNING_FILE="$RUNNER_TEMP/financeiro-beta.p12"
+          fi
+          gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Limpar arquivo de assinatura
+        if: always()
+        run: rm -f "$RUNNER_TEMP/financeiro-beta.p12"
+      - name: Verificar APK e assinatura de teste
+        run: |
+          set -eu
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-2.0.2-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-2.0.2-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-2.0.2-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-2.0.2-beta.apk > dist/apk-info.txt
+          grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
+          grep -F "sdkVersion:'26'" dist/apk-info.txt
+          grep -F "versionName='2.0.2-beta'" dist/apk-info.txt
+          grep -F "versionCode='33'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-2.0.2-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
+          if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
+          grep -F 'android.permission.INTERNET' dist/manifest-info.txt
+          grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' dist/manifest-info.txt
+          grep -F 'br.com.financeiropro.app.nativebeta.updates' dist/manifest-info.txt
+          echo '### APK Beta compilado e assinatura verificada' >> "$GITHUB_STEP_SUMMARY"
+          cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Conferir compatibilidade com APK oficial anterior
+        run: |
+          set -eu
+          mkdir -p previous-release
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-31/Financeiro-PRO-android-31.apk -o previous-release/previous.apk
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-31/update.json -o previous-release/update.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('previous-release/previous.apk')
+          m=json.loads(pathlib.Path('previous-release/update.json').read_text())
+          assert m['versionCode']==31 and m['versionName']=='2.0.0-beta'
+          assert m['packageName']=='br.com.financeiropro.app.nativebeta'
+          assert m['size']==p.stat().st_size
+          assert m['sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
+          PY
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs previous-release/previous.apk > previous-release/cert.txt
+          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' previous-release/cert.txt | sort > previous-release/old.sha
+          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' dist/assinatura.txt | sort > previous-release/new.sha
+          test -s previous-release/old.sha
+          cmp previous-release/old.sha previous-release/new.sha
+          echo '### Certificado idêntico ao APK oficial 2.0.0' >> "$GITHUB_STEP_SUMMARY"
+      - name: Habilitar aceleracao KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Testar abertura no Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash android/scripts/smoke-test.sh
+      - name: Diagnostico do emulador
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-Startup-Diagnostics
+          path: startup-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Relatório lint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-Lint
+          path: android/app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Financeiro-PRO-Android-Nativo-Beta
+          path: dist/Financeiro-PRO-2.0.2-beta.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Relatorios tecnicos separados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Financeiro-PRO-Relatorios
+          path: |
+            dist/*.txt
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Preparar pacote de atualização assinado
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          mkdir -p update-dist
+          cp dist/Financeiro-PRO-2.0.2-beta.apk update-dist/Financeiro-PRO-android-33.apk
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-33.apk')
+          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':33,'versionName':'2.0.2-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
+          pathlib.Path('update-dist/update.json').write_text(json.dumps(manifest),encoding='utf-8')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          name: Android-Signed-Update
+          path: update-dist/
+          if-no-files-found: error
+          retention-days: 7
