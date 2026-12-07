@@ -89,6 +89,7 @@ final class NativeApi {
         String group=member.optString("financial_group_id");
         if(!NativeIdentity.membership(user,member.optString("user_id"),state.has("group")?state.optString("group"):null,group,member.optString("role")))throw new MembershipFailure();
         validateOwnership(state);
+        if(NativeReleasePolicy.lostAdmin(state.optString("role"),member.optString("role")))throw new MembershipFailure();
         // Revalidate the original owner and group before any financial write.
         JSONArray remaining=flushQueue(state,token);
         LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));LocalDate start=today.withDayOfMonth(1);
@@ -189,6 +190,7 @@ final class NativeApi {
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
+        if(NativeReleasePolicy.lostAdmin(state.optString("role"),end.optString("role")))throw new MembershipFailure();
         if(!NativeAdminPolicy.admin(end.optString("role")))state.remove("admin_snapshot");
         JSONObject profile=authUser.optJSONObject("user_metadata");
         String email=NativeProfile.clean(authUser.optString("email",""));
@@ -265,12 +267,13 @@ final class NativeApi {
         String token=state.getString("access"),user=uuid(state.getString("user")),group=uuid(state.getString("group"));
         JSONObject auth=new JSONObject(request("/auth/v1/user",token,null)),member=membership(token,user);
         if(!NativeIdentity.sameId(user,auth.optString("id"))||!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+        if(NativeReleasePolicy.lostAdmin(state.optString("role"),member.optString("role")))throw new MembershipFailure();
         return member;
     }
     private void recheckMember(JSONObject state) throws Exception {
         String user=state.getString("user"),group=state.getString("group");
         JSONObject member=membership(state.getString("access"),user);
-        if(!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role")))throw new MembershipFailure();
+        if(!NativeIdentity.membership(user,member.optString("user_id"),group,member.optString("financial_group_id"),member.optString("role"))||NativeReleasePolicy.lostAdmin(state.optString("role"),member.optString("role")))throw new MembershipFailure();
     }
     private int unreadCount(String group,String user,String token) throws Exception {
         checkCancelled();

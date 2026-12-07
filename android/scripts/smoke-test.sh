@@ -21,13 +21,13 @@ adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log
 if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then exit 1; fi
 # Upgrade in place: no uninstall or pm clear between versions.
 adb shell dumpsys package "$pkg" > startup-diagnostics/before-upgrade.txt
-grep -E 'versionCode=29([[:space:]]|$)' startup-diagnostics/before-upgrade.txt
+grep -E 'versionCode=30([[:space:]]|$)' startup-diagnostics/before-upgrade.txt
 grep -m1 'firstInstallTime=' startup-diagnostics/before-upgrade.txt > startup-diagnostics/first-install-before.txt
 adb shell am force-stop "$pkg"
-adb install -r dist/Financeiro-PRO-1.9.7-beta.apk
+adb install -r dist/Financeiro-PRO-2.0.0-beta.apk
 adb shell dumpsys package "$pkg" > startup-diagnostics/after-upgrade.txt
-grep -E 'versionCode=30([[:space:]]|$)' startup-diagnostics/after-upgrade.txt
-grep -F 'versionName=1.9.7-beta' startup-diagnostics/after-upgrade.txt
+grep -E 'versionCode=31([[:space:]]|$)' startup-diagnostics/after-upgrade.txt
+grep -F 'versionName=2.0.0-beta' startup-diagnostics/after-upgrade.txt
 grep -m1 'firstInstallTime=' startup-diagnostics/after-upgrade.txt > startup-diagnostics/first-install-after.txt
 cmp startup-diagnostics/first-install-before.txt startup-diagnostics/first-install-after.txt
 adb logcat -c
@@ -43,4 +43,4 @@ grep -F 'Mostrar senha' startup-diagnostics/upgrade-ui.xml
 grep -F 'password="true"' startup-diagnostics/upgrade-ui.xml
 adb logcat -d -s AndroidRuntime:E > startup-diagnostics/launcher.log
 if grep -F "Process: $pkg," startup-diagnostics/launcher.log; then exit 1; fi
-echo 'PASS: official 1.9.6 to 1.9.7 in-place upgrade and offline startup on API 36. No real account or in-app installer tested.'
+echo 'PASS: official 1.9.7 to 2.0.0 in-place upgrade and offline startup on API 36. No real account or in-app installer tested.'

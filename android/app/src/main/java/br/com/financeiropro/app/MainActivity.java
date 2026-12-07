@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private final Runnable tick=new Runnable(){public void run(){
         if(!foreground)return;
         boolean now=network();
+        if(dashboard!=null)dashboard.protectAdmin(now);
         if(unlocked&&state!=null){
             if(!deviceSecure()){NativeNotifications.cancelDue(MainActivity.this);if(dashboard!=null)dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");handler.postDelayed(this,5000);return;}
             if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){NativeNotifications.cancelDue(MainActivity.this);if(dashboard!=null)dashboard.hideData("Acesso offline expirado. Conecte-se para validar sua família.");}
@@ -91,7 +92,7 @@ public final class MainActivity extends Activity {
     static int lockDelay(android.content.Context c){return NativeAccessPolicy.delay(c.getSharedPreferences("native_security",0).getInt("lock_delay",30));}
     static boolean biometricEnabled(android.content.Context c){return c.getSharedPreferences("native_security",0).getBoolean("biometric",true);}
     private void lockSession(){
-        relockRequired=true;unlocked=false;
+        authEpoch++;relockRequired=true;unlocked=false;
         if(dashboard!=null)dashboard.hideData("Sessão bloqueada");
         showLocked();setBusy(busy);
     }
@@ -222,17 +223,17 @@ public final class MainActivity extends Activity {
         String user=email.getText().toString().trim(),pass=password.getText().toString();
         if(user.isEmpty()||pass.isEmpty()){status.setText("Informe e-mail e senha.");return;}
         setPasswordVisible(false);password.setText("");setBusy(true);status.setText("Autenticando…");
-        JSONObject retained=state;
+        JSONObject retained=state;final long loginEpoch=authEpoch;
         worker.execute(()->{
             try{JSONObject s=api.login(user,pass);
                 if(NativeQueue.count(retained)>0){
                     if(!NativeIdentity.sameId(s.optString("user"),retained.optString("user")))throw new NativeApi.MembershipFailure();
                     s.put("group",retained.getString("group")).put("outbox",NativeQueue.items(retained));
                 }
-                api.synchronize(s,store);NativeBackgroundSync.clearLoginFlag(this);post(()->{state=s;unlocked=true;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});}
+                api.synchronize(s,store);NativeBackgroundSync.clearLoginFlag(this);post(()->{state=s;if(loginEpoch!=authEpoch||!foreground||!deviceSecure()){setBusy(false);lockSession();return;}relockRequired=false;unlocked=true;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});}
             catch(Exception e){
                 if(NativeQueue.count(retained)==0)try{store.clear();}catch(Exception ignored){}
-                post(()->{setBusy(false);status.setText(NativeQueue.count(retained)>0?"Fila protegida. Entre com a mesma conta e família para recuperar os lançamentos.":e instanceof NativeApi.MembershipFailure?"Nenhuma família vinculada. Configure a conta na versão web.":"Não foi possível entrar. Confira sua conta, conexão e tente novamente.");});
+                post(()->{setBusy(false);if(status==null||loginEpoch!=authEpoch)return;status.setText(NativeQueue.count(retained)>0?"Fila protegida. Entre com a mesma conta e família para recuperar os lançamentos.":e instanceof NativeApi.MembershipFailure?"Nenhuma família vinculada. Configure a conta na versão web.":"Não foi possível entrar. Confira sua conta, conexão e tente novamente.");});
             }
         });
     }
@@ -320,7 +321,7 @@ public final class MainActivity extends Activity {
         worker.execute(()->{
             java.io.File output=null;String error=null;boolean denied=false;
             try{output=operation.run(new JSONObject(current.toString()));}
-            catch(Exception ex){denied=ex instanceof NativeApi.MembershipFailure;if(denied){NativeBackgroundSync.revoke(this,store,current);error="Sessão ou vínculo alterado.";}
+            catch(Exception ex){denied=ex instanceof NativeApi.MembershipFailure||(ex instanceof NativeApi.HttpFailure&&((NativeApi.HttpFailure)ex).status==401);if(denied){NativeBackgroundSync.revoke(this,store,current);error="Sessão ou vínculo alterado.";}
                 else error=ex instanceof IllegalArgumentException?ex.getMessage():"Operação não confirmada. Atualize a consulta antes de tentar novamente.";}
             JSONObject recovered=null;try{if(store.exists())recovered=store.read();}catch(Exception ignored){}
             final JSONObject latest=recovered;final java.io.File file=output;final String msg=error;final boolean revoked=denied;
@@ -328,7 +329,7 @@ public final class MainActivity extends Activity {
                 if(isFinishing()||isDestroyed()){if(file!=null)file.delete();return;}
                 state=latest;setBusy(false);
                 if(revoked||latest==null){if(file!=null)file.delete();if(dashboard!=null)dashboard.hideData("Sessão precisa de validação");showLogin("Entre novamente para validar a conta.");return;}
-                if(!foreground||!unlocked||relockRequired||epoch!=authEpoch||!deviceSecure()||!NativeApi.offlineAllowed(latest,System.currentTimeMillis())){if(file!=null)file.delete();result.accept("Operação interrompida para proteger a sessão. Consulte novamente.");return;}
+                if(!NativeReleasePolicy.reveal(foreground,unlocked,relockRequired,deviceSecure(),epoch,authEpoch)||!NativeApi.offlineAllowed(latest,System.currentTimeMillis())){if(file!=null)file.delete();result.accept("Operação interrompida para proteger a sessão. Consulte novamente.");return;}
                 if(msg!=null){result.accept(msg);return;}
                 if(file!=null){
                     try{
@@ -363,7 +364,7 @@ public final class MainActivity extends Activity {
                 if(isFinishing()||isDestroyed()){if(file!=null)file.delete();return;}
                 state=latest;setBusy(false);
                 if(denied||latest==null){if(file!=null)file.delete();if(dashboard!=null)dashboard.hideData("Sessão precisa de validação");showLogin("Entre novamente para validar a conta.");return;}
-                if(!foreground||!unlocked||relockRequired||epoch!=authEpoch||!deviceSecure()||!NativeApi.offlineAllowed(latest,System.currentTimeMillis())){if(file!=null)file.delete();result.accept("Exportação cancelada para proteger a sessão.");return;}
+                if(!NativeReleasePolicy.reveal(foreground,unlocked,relockRequired,deviceSecure(),epoch,authEpoch)||!NativeApi.offlineAllowed(latest,System.currentTimeMillis())){if(file!=null)file.delete();result.accept("Exportação cancelada para proteger a sessão.");return;}
                 if(msg!=null||file==null){result.accept(msg==null?"Relatório indisponível.":msg);return;}
                 try{
                     android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(this,BuildConfig.APPLICATION_ID+".updates",file);

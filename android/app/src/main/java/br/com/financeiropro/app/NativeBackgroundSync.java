@@ -62,7 +62,7 @@ final class NativeBackgroundSync {
     static void revoke(Context c,NativeStore store,JSONObject current){
         // Set a durable fail-closed flag before touching the encrypted copy.
         prefs(c).edit().putBoolean("requires_login",true).putBoolean("enabled",false).commit();
-        NativeNotifications.cancelDue(c);NativeReceiptCache.cleanup(c,true);
+        NativeNotifications.cancelDue(c);NativeReceiptCache.cleanup(c,true);NativeReportExport.cleanup(c,true);
         try{
             if(NativeQueue.count(current)>0)store.write(blocked(current));else store.clear();
             clearLoginFlag(c);

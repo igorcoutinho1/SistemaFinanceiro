@@ -49,7 +49,7 @@ final class NativeUi {
     interface ReceiptOperator {void run(String id,long revision,android.net.Uri uri,boolean view,java.util.function.Consumer<String> result);}
     private final InboxReader inboxReader;private final ReceiptOperator receiptOperator;
     private final BudgetSaver adminSaver;
-    private boolean adminOpen=false;private int adminPage=0,memberPage=0;private String adminTable="all",adminOperation="all";
+    private boolean adminOpen=false,adminVisible=false;private int adminPage=0,memberPage=0;private String adminTable="all",adminOperation="all";
     private boolean inboxOpen=false;private int inboxPage=0;
     private boolean recurringOpen=false;private int recurringPage=0;
     private boolean historyOpen=false;private int historyPage=0;private String historyTerm="",historyType="all",historyStatus="all";
@@ -137,12 +137,13 @@ final class NativeUi {
     void setStatus(String value){message=value;if(status!=null){status.setText(value+(validated>0?"  •  "+DateFormat.getTimeInstance(DateFormat.SHORT,BR).format(new Date(validated)):""));status.setTextColor(value.equals("Sincronizado")?green:muted);}}
     private void updateSubtitle(){subtitle.setText(available?"Visão familiar • "+monthLabel():"Visão familiar • acesso protegido");}
     void hideData(String reason){
-        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;recurringOpen=false;recurringPage=0;historyOpen=false;adminOpen=false;adminPage=0;memberPage=0;adminTable="all";adminOperation="all";inboxOpen=false;inboxPage=0;historyPage=0;historyTerm="";historyType="all";historyStatus="all";calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
+        boolean changed=available||!rows.isEmpty();available=false;identity=null;walletData=null;cardData=null;invoiceData=null;goalData=null;goalsOpen=false;calendarOpen=false;recurringOpen=false;recurringPage=0;historyOpen=false;adminOpen=false;adminVisible=false;adminPage=0;memberPage=0;adminTable="all";adminOperation="all";inboxOpen=false;inboxPage=0;historyPage=0;historyTerm="";historyType="all";historyStatus="all";calendarKind="all";calendarStatus="all";calendarWallet=null;calendarCategory=null;goalPage=0;selectedReceipt=null;receiptLabel=null;metadata.clear();rows=new ArrayList<>();outbox=new JSONArray();updateQueueLine();if(entryDialog!=null)entryDialog.dismiss();key="";month="";member="";accountEmail="";familyCode="";accountRole="";validated=0;
         if(detail!=null){detail.dismiss();detail=null;}updateSubtitle();setStatus(reason);if(changed)render();
     }
     void update(JSONObject state,String message,boolean busy){
         setBusy(busy);
         if(!NativeApi.offlineAllowed(state,System.currentTimeMillis())){hideData(message);return;}
+        if(NativeReleasePolicy.lostAdmin(accountRole,state.optString("role"))){if(entryDialog!=null)entryDialog.dismiss();if(detail!=null)detail.dismiss();adminOpen=false;adminVisible=false;}
         identity=state;walletData=state.optJSONObject("wallets");cardData=state.optJSONObject("cards");invoiceData=state.optJSONObject("invoices");goalData=state.optJSONObject("goals");
         JSONArray data=state.optJSONArray("rows");outbox=NativeQueue.items(state);String nextKey=state.optString("user")+"|"+state.optString("group")+"|"+state.optString("account_email")+"|"+state.optString("role")+"|"+state.optString("month")+"|"+state.optString("label")+"|"+data.toString()+"|"+outbox.toString()+"|"+(walletData==null?"":walletData.toString())+"|"+(cardData==null?"":cardData.toString())+"|"+(invoiceData==null?"":invoiceData.toString())+"|"+(goalData==null?"":goalData.toString())+"|"+state.optString("calendar","")+"|"+state.optString("intelligence","")+"|"+state.optString("reminder_preferences","")+"|"+state.optString("recurring","")+"|"+state.optString("history","")+"|"+state.optString("inbox","")+"|"+state.optString("admin_snapshot","");
         boolean changed=!available||!key.equals(nextKey);
@@ -176,6 +177,7 @@ final class NativeUi {
         body.removeAllViews();scroll=null;list=null;adapter=null;count=null;empty=null;
         for(int i=0;i<TABS.length;i++){boolean active=i==selected;navItems[i].setSelected(active);clickStyle(navItems[i],active?(dark?color("#263D5A"):color("#E6EEFF")):surface,14);navLabels[i].setTextColor(active?blue:muted);icons[i].setTint(active?blue:muted);}
         if(!available&&selected!=4){LinearLayout p=scrollBody();LinearLayout c=card(p,surface);label(c,"Dados indisponíveis",20,fg,true,8);label(c,"Conecte-se para validar a sessão e consultar sua família.",15,muted,false,12);control(c,"Sincronizar agora",sync,true);return;}
+        adminVisible=false;
         if(adminOpen&&available&&NativeAdminPolicy.admin(accountRole)){admin(scrollBody());return;}
         if(adminOpen)adminOpen=false;
         if(inboxOpen&&available){inbox(scrollBody());return;}
@@ -747,6 +749,10 @@ final class NativeUi {
         LinearLayout profile=card(p,surface);label(profile,"Conta e família",17,fg,true,8);label(profile,available?member:"Sessão protegida",15,fg,true,4);
         if(available){label(profile,"Conta: "+(accountEmail.isEmpty()?"Valide online":accountEmail),14,fg,false,5);label(profile,"Família: "+familyCode,14,fg,true,5);label(profile,"Perfil: "+("admin".equals(accountRole)?"Administrador":"member".equals(accountRole)?"Integrante":"Valide online"),14,muted,false,5);label(profile,"O código acima identifica o vínculo para conferência. Não é um convite.",12,muted,false,8);}label(profile,available?"Última sincronização: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(validated)):"Validação online necessária",13,muted,false,8);control(profile,"Sincronizar agora",sync,true);
         if(available&&NativeAdminPolicy.admin(accountRole))control(profile,"Administração familiar e auditoria",this::openAdmin,true);
+        LinearLayout help=card(p,surface);label(help,"Sobre e acesso à versão web",17,fg,true,8);
+        label(help,"Financeiro PRO "+BuildConfig.VERSION_NAME+" • Canal beta",14,fg,true,5);
+        label(help,"Cadastro de contas, entrada por convite, backup integral e configurações de e-mail/Telegram permanecem disponíveis na web. O navegador exige a própria autenticação.",13,muted,false,8);
+        control(help,"Abrir Financeiro PRO na web",()->{try{a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://financesfamily.vercel.app/")));}catch(android.content.ActivityNotFoundException ex){Toast.makeText(a,"Navegador indisponível.",Toast.LENGTH_LONG).show();}},false);
         LinearLayout appearance=card(p,surface);label(appearance,"Aparência",17,fg,true,8);String[] modes={"Sistema","Claro","Escuro"};int mode=a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         RadioGroup group=new RadioGroup(a);group.setOrientation(RadioGroup.VERTICAL);for(int i=0;i<modes.length;i++){RadioButton b=new RadioButton(a);b.setId(100+i);b.setText(modes[i]);b.setTextColor(fg);b.setButtonTintList(ColorStateList.valueOf(blue));b.setMinHeight(dp(48));group.addView(b);}group.check(100+mode);add(appearance,group,0);
         group.setOnCheckedChangeListener((g,id)->{a.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).edit().putInt("theme",id-100).apply();buildShell();updateSubtitle();});
@@ -814,13 +820,18 @@ final class NativeUi {
         if(!available||busy||editing()||!NativeAdminPolicy.admin(accountRole))return;
         historyOpen=false;inboxOpen=false;recurringOpen=false;calendarOpen=false;goalsOpen=false;adminOpen=true;adminPage=0;memberPage=0;adminTable="all";adminOperation="all";render();sync.run();
     }
+    private boolean adminOnline(){android.net.ConnectivityManager cm=a.getSystemService(android.net.ConnectivityManager.class);android.net.NetworkCapabilities nc=cm.getNetworkCapabilities(cm.getActiveNetwork());return nc!=null&&nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);}
+    private boolean adminFresh(boolean online){JSONObject data=identity==null?null:identity.optJSONObject("admin_snapshot");return available&&data!=null&&NativeReleasePolicy.adminFresh(accountRole,online,System.currentTimeMillis(),data.optLong("loaded"));}
+    void protectAdmin(boolean online){if(adminOpen&&adminVisible&&!adminFresh(online)){if(entryDialog!=null)entryDialog.dismiss();if(detail!=null)detail.dismiss();adminVisible=false;render();}}
     private void admin(LinearLayout p){
         label(p,"Administração familiar",23,fg,true,6);
         label(p,"Acesso exclusivo de administradores. Operações exigem internet e validação do vínculo no servidor.",13,muted,false,8);
         control(p,"Voltar",()->{adminOpen=false;render();},false);control(p,"Atualizar administração",sync,false);
         JSONObject data=identity==null?null:identity.optJSONObject("admin_snapshot");
+        if(!adminFresh(adminOnline())){label(p,"Administração exige conexão e consulta recente (até 5 minutos). Atualize para visualizar os dados.",14,muted,false,8);return;}
         if(data==null||data.optInt("page",-1)!=adminPage||data.optInt("member_page",-1)!=memberPage||!adminTable.equals(data.optString("table"))||!adminOperation.equals(data.optString("operation"))){label(p,"Consulta indisponível. Conecte-se e atualize.",14,muted,false,8);control(p,"Redefinir filtros",()->{adminPage=0;memberPage=0;adminTable="all";adminOperation="all";render();sync.run();},false);return;}
         label(p,"Última consulta: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,BR).format(new Date(data.optLong("loaded"))),12,muted,false,6);
+        adminVisible=true;
         label(p,"Integrantes • página "+(memberPage+1),18,fg,true,8);
         control(p,"Gerar convite familiar",this::inviteMember,true);
         JSONArray members=data.optJSONArray("members");
@@ -865,7 +876,7 @@ final class NativeUi {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(busy)return;adminTable=NativeAdminPolicy.TABLES[table.getSelectedItemPosition()];adminOperation=NativeAdminPolicy.OPERATIONS[op.getSelectedItemPosition()];adminPage=0;d.dismiss();render();sync.run();});
     }
     private void adminDetails(JSONObject row){
-        if(busy||editing()||!NativeAdminPolicy.admin(accountRole))return;
+        if(busy||editing()||!adminFresh(adminOnline()))return;
         ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
         JSONObject diff=row.optJSONObject("changes");
         String[] names={"Descrição","Categoria","Cartão","Nome do integrante","Carteira","Valor","Tipo","Situação","Vencimento","Permissão","Limite mensal","Frequência","Estado","Ativo","Baixa automática","Fechamento","Dia do vencimento","Valor da meta"};
@@ -873,7 +884,7 @@ final class NativeUi {
         entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Alterações registradas").setView(view).setPositiveButton("Fechar",null).create();entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();
     }
     private void inviteMember(){
-        if(busy||editing()||!available||!NativeAdminPolicy.admin(accountRole))return;
+        if(busy||editing()||!adminFresh(adminOnline()))return;
         final String code=NativeAdminPolicy.newInvite();
         entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Gerar convite?").setMessage("O código permite ingressar nesta família. Compartilhe apenas com a pessoa autorizada.").setNegativeButton("Cancelar",null).setPositiveButton("Gerar",null).create();entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -886,7 +897,7 @@ final class NativeUi {
         });
     }
     private void removeMember(JSONObject row){
-        if(busy||editing()||!available||identity==null||!NativeAdminPolicy.canRemove(accountRole,identity.optString("user"),row.optString("user_id"),row.optString("role")))return;
+        if(busy||editing()||!adminFresh(adminOnline())||identity==null||!NativeAdminPolicy.canRemove(accountRole,identity.optString("user"),row.optString("user_id"),row.optString("role")))return;
         entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Desvincular integrante?").setMessage(NativeReport.label(row.optString("label"),"Integrante")+" perderá o acesso ao grupo no servidor. Os lançamentos existentes não serão excluídos por esta operação.").setNegativeButton("Cancelar",null).setPositiveButton("Desvincular",null).create();
         entryDialog.setOnDismissListener(d->entryDialog=null);entryDialog.show();AlertDialog dialog=entryDialog;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{JSONObject payload;try{payload=new JSONObject().put("action","remove").put("target",row.optString("user_id"));}catch(JSONException e){return;}
