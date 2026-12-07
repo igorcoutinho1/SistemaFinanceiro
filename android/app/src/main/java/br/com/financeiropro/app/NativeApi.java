@@ -78,7 +78,8 @@ final class NativeApi {
     void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,-1);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,recurringPage,null);}
     void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest,0);}
-    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest,int inboxPage) throws Exception {
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest,int inboxPage) throws Exception {synchronize(state,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest,inboxPage,null);}
+    void synchronize(JSONObject state,NativeStore store,String requestedMonth,boolean intelligenceRequested,int recurringPage,JSONObject historyRequest,int inboxPage,JSONObject adminRequest) throws Exception {
         refreshIfNeeded(state,store);
         String token=state.getString("access"),user=uuid(state.getString("user"));
         // Ask Auth for the actual bearer identity, not merely the cached login response.
@@ -177,10 +178,18 @@ final class NativeApi {
         catch(MembershipFailure ex){throw ex;}
         catch(HttpFailure ex){if(ex.status==401||ex.status==403)throw ex;if(ex.status==404)state.remove("inbox");}
         catch(Exception ex){checkCancelled();}
+        state.remove("admin_snapshot");
+        if(adminRequest!=null&&NativeAdminPolicy.admin(member.optString("role"))){
+            try{state.put("admin_snapshot",readAdmin(group,user,token,adminRequest));}
+            catch(MembershipFailure ex){throw ex;}
+            catch(HttpFailure ex){if(ex.status==401)throw ex;}
+            catch(Exception ex){checkCancelled();}
+        }
         checkCancelled();
         // Revalidate membership after pagination before saving or displaying.
         JSONObject end=membership(token,user);
         if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role")))throw new MembershipFailure();
+        if(!NativeAdminPolicy.admin(end.optString("role")))state.remove("admin_snapshot");
         JSONObject profile=authUser.optJSONObject("user_metadata");
         String email=NativeProfile.clean(authUser.optString("email",""));
         String name=NativeProfile.display(profile==null?null:profile.optString("full_name",""),end.optString("member_label",""),email);
@@ -188,6 +197,68 @@ final class NativeApi {
             .put("account_email",email).put("role",end.optString("role"))
             .put("month",start.toString()).put("rows",rows).put("outbox",remaining).put("validated",System.currentTimeMillis());
         store.write(state);
+    }
+    private JSONObject readAdmin(String group,String user,String token,JSONObject criteria) throws Exception {
+        int page=criteria.getInt("page"),memberPage=criteria.getInt("member_page");String table=criteria.getString("table"),op=criteria.getString("operation");
+        if(!NativeAdminPolicy.table(table)||!NativeAdminPolicy.operation(op))throw new IllegalArgumentException("Filtros inválidos.");
+        int offset=NativeAdminPolicy.offset(page),memberOffset=NativeAdminPolicy.offset(memberPage);
+        JSONArray rawMembers=new JSONArray(request("/rest/v1/memberships?select=financial_group_id,user_id,role,member_label&financial_group_id=eq."+group+"&order=user_id.asc&limit=51&offset="+memberOffset,token,null));
+        if(rawMembers.length()>51)throw new java.io.IOException("Membership page");
+        JSONArray members=new JSONArray();
+        for(int i=0;i<Math.min(50,rawMembers.length());i++){JSONObject r=rawMembers.getJSONObject(i);if(!NativeIdentity.sameId(group,r.optString("financial_group_id"))||!NativeIdentity.validId(r.optString("user_id"))||!NativeIdentity.validRole(r.optString("role")))throw new MembershipFailure();
+            members.put(new JSONObject().put("user_id",r.getString("user_id")).put("role",r.getString("role")).put("label",NativeAdminPolicy.safe(r.optString("member_label",""))));}
+        JSONArray rawAudit=new JSONArray(request("/rest/v1/audit_log?select=id,financial_group_id,actor_label,table_name,operation,old_data,new_data,created_at&financial_group_id=eq."+group
+            +("all".equals(table)?"":"&table_name=eq."+table)+("all".equals(op)?"":"&operation=eq."+op)+"&order=created_at.desc,id.desc&limit=51&offset="+offset,token,null));
+        if(rawAudit.length()>51)throw new java.io.IOException("Audit page");
+        JSONArray audit=new JSONArray();
+        for(int i=0;i<Math.min(50,rawAudit.length());i++){
+            JSONObject r=rawAudit.getJSONObject(i);
+            if(!NativeIdentity.sameId(group,r.optString("financial_group_id")))throw new MembershipFailure();
+            JSONObject old=r.optJSONObject("old_data"),now=r.optJSONObject("new_data"),diff=new JSONObject();
+            String t=r.getString("table_name");
+            if(!"family_invites".equals(t)){
+                for(String key:NativeAdminPolicy.FIELDS){
+                    String a=old==null||old.isNull(key)?null:old.optString(key),b=now==null||now.isNull(key)?null:now.optString(key);
+                    if(!java.util.Objects.equals(a,b))diff.put(key,new JSONObject().put("before",a==null?JSONObject.NULL:NativeAdminPolicy.safe(a)).put("after",b==null?JSONObject.NULL:NativeAdminPolicy.safe(b)));
+                }
+            }
+            audit.put(new JSONObject().put("id",r.getLong("id")).put("table",NativeAdminPolicy.safe(t)).put("operation",r.getString("operation")).put("actor",NativeAdminPolicy.safe(r.optString("actor_label",""))).put("created",r.getString("created_at")).put("changes",diff));
+        }
+        JSONObject result=new JSONObject().put("group",group).put("user",user).put("page",page).put("member_page",memberPage).put("table",table).put("operation",op).put("more",rawAudit.length()>50&&page<1999).put("members_more",rawMembers.length()>50&&memberPage<1999).put("loaded",System.currentTimeMillis()).put("members",members).put("audit",audit);
+        validateAdmin(result,group,user);return result;
+    }
+    private static void validateAdmin(JSONObject snapshot,String group,String user) throws Exception {
+        if(!NativeIdentity.sameId(group,snapshot.optString("group"))||!NativeIdentity.sameId(user,snapshot.optString("user")))throw new MembershipFailure();
+        NativeAdminPolicy.offset(snapshot.getInt("page"));NativeAdminPolicy.offset(snapshot.getInt("member_page"));
+        if(!NativeAdminPolicy.table(snapshot.getString("table"))||!NativeAdminPolicy.operation(snapshot.getString("operation"))||snapshot.getLong("loaded")<=0||!(snapshot.get("more") instanceof Boolean)||!(snapshot.get("members_more") instanceof Boolean)||snapshot.toString().getBytes(StandardCharsets.UTF_8).length>1024*1024)throw new java.io.IOException("Admin snapshot");
+        JSONArray members=snapshot.getJSONArray("members"),audit=snapshot.getJSONArray("audit");if(members.length()>50||audit.length()>50)throw new java.io.IOException("Admin limit");
+        java.util.Set<String> users=new java.util.HashSet<>();java.util.Set<Long> events=new java.util.HashSet<>();
+        for(int i=0;i<members.length();i++){JSONObject r=members.getJSONObject(i);if(!NativeIdentity.validId(r.getString("user_id"))||!users.add(r.getString("user_id"))||!NativeIdentity.validRole(r.getString("role"))||r.getString("label").length()>240)throw new java.io.IOException("Member data");}
+        for(int i=0;i<audit.length();i++){JSONObject r=audit.getJSONObject(i);String op=r.getString("operation"),table=r.getString("table");long id=r.getLong("id");
+            if(id<=0||!events.add(id)||"all".equals(op)||!NativeAdminPolicy.operation(op)||!("all".equals(snapshot.getString("operation"))||op.equals(snapshot.getString("operation")))||!("all".equals(snapshot.getString("table"))||table.equals(snapshot.getString("table"))))throw new java.io.IOException("Audit data");
+            java.time.OffsetDateTime.parse(r.getString("created"));if(r.getString("actor").length()>240||table.length()>240)throw new java.io.IOException("Audit text");
+            JSONObject changes=r.getJSONObject("changes");java.util.Iterator<String> keys=changes.keys();while(keys.hasNext()){String k=keys.next();if("family_invites".equals(table)||!java.util.Arrays.asList(NativeAdminPolicy.FIELDS).contains(k))throw new java.io.IOException("Unexpected audit field");JSONObject v=changes.getJSONObject(k);for(String field:new String[]{"before","after"})if(!v.isNull(field)&&v.getString(field).length()>240)throw new java.io.IOException("Audit field length");}
+        }
+    }
+    void adminOperation(JSONObject state,NativeStore store,JSONObject payload) throws Exception {
+        JSONObject member=checkedMember(state,store);
+        if(!NativeAdminPolicy.admin(member.optString("role")))throw new MembershipFailure();
+        String user=state.getString("user"),group=state.getString("group"),token=state.getString("access"),action=payload.getString("action");
+        if("remove".equals(action)){
+            String target=uuid(payload.getString("target"));
+            JSONArray rows=new JSONArray(request("/rest/v1/memberships?select=financial_group_id,user_id,role&financial_group_id=eq."+group+"&user_id=eq."+target+"&limit=2",token,null));
+            if(rows.length()!=1)throw new IllegalArgumentException("Integrante indisponível. Atualize a lista.");
+            JSONObject row=rows.getJSONObject(0);
+            if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||!NativeIdentity.sameId(target,row.optString("user_id")))throw new MembershipFailure();
+            if(!NativeAdminPolicy.canRemove(member.optString("role"),user,target,row.optString("role")))throw new IllegalArgumentException("Não é possível remover a própria conta ou outro administrador.");
+            if(!"true".equals(request("/rest/v1/rpc/phase29_remove_member",token,new JSONObject().put("p_group",group).put("p_user",target)).trim()))throw new IllegalArgumentException("Remoção não confirmada. Atualize a lista.");
+        }else if("invite".equals(action)){
+            String code=payload.getString("code");if(!NativeAdminPolicy.invite(code))throw new IllegalArgumentException("Código inválido.");
+            request("/rest/v1/family_invites",token,new JSONObject().put("financial_group_id",group).put("created_by",user).put("invite_code",code));
+        }else throw new IllegalArgumentException("Operação inválida.");
+        JSONObject end=membership(token,user);
+        if(!NativeIdentity.membership(user,end.optString("user_id"),group,end.optString("financial_group_id"),end.optString("role"))||!NativeAdminPolicy.admin(end.optString("role")))throw new MembershipFailure();
+        state.remove("admin_snapshot");store.writeWithoutAlerts(state);
     }
     private JSONObject checkedMember(JSONObject state,NativeStore store) throws Exception {
         refreshIfNeeded(state,store);
@@ -602,7 +673,7 @@ final class NativeApi {
         if(!NativeIdentity.validId(user))throw new MembershipFailure();
         JSONArray rows=state.optJSONArray("rows"),q=NativeQueue.items(state);
         if(!state.has("group")){
-            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary")||state.has("recurring")||state.has("history")||state.has("inbox"))throw new MembershipFailure();
+            if((rows!=null&&rows.length()>0)||q.length()>0||state.has("calendar")||state.has("intelligence")||state.has("reminder_preferences")||state.has("reminder_boundary")||state.has("recurring")||state.has("history")||state.has("inbox")||state.has("admin_snapshot"))throw new MembershipFailure();
             return;
         }
         if(!NativeIdentity.validId(group)|| (state.has("role")&&!NativeIdentity.validRole(state.optString("role"))))throw new MembershipFailure();
@@ -612,6 +683,7 @@ final class NativeApi {
         JSONObject goals=state.optJSONObject("goals");if(goals!=null)validateGoals(goals,group);
         JSONObject intelligence=state.optJSONObject("intelligence");if(intelligence!=null)validateIntelligence(intelligence,group);
         JSONObject boundary=state.optJSONObject("reminder_boundary");if(boundary!=null)validateReminderBoundary(boundary,group);
+        JSONObject admin=state.optJSONObject("admin_snapshot");if(admin!=null){if(!NativeAdminPolicy.admin(state.optString("role")))throw new MembershipFailure();validateAdmin(admin,group,user);}
         JSONObject inbox=state.optJSONObject("inbox");if(inbox!=null)validateInbox(inbox,group,user);
         JSONObject history=state.optJSONObject("history");if(history!=null)validateHistory(history,group);
         JSONObject recurrence=state.optJSONObject("recurring");if(recurrence!=null)validateRecurring(recurrence,group);

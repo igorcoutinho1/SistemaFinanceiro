@@ -247,10 +247,11 @@ public final class MainActivity extends Activity {
         int recurringPage=dashboard==null?-1:dashboard.requestedRecurringPage();
         JSONObject historyRequest=dashboard==null?null:dashboard.requestedHistory();
         int inboxPage=dashboard==null?0:dashboard.requestedInboxPage();
+        JSONObject adminRequest=dashboard==null?null:dashboard.requestedAdmin();
         worker.execute(()->{
             try{
                 // Mutate a private copy, never the UI's current snapshot.
-                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest,inboxPage);
+                JSONObject next=new JSONObject(current.toString());api.synchronize(next,store,requestedMonth,intelligenceRequested,recurringPage,historyRequest,inboxPage,adminRequest);
                 post(()->{state=next;connected=true;syncFailures=0;lastAttempt=android.os.SystemClock.elapsedRealtime();setBusy(false);showDashboard("Sincronizado");});
             }catch(Exception e){
                 boolean revoked=e instanceof NativeApi.MembershipFailure||(e instanceof NativeApi.HttpFailure&&(((NativeApi.HttpFailure)e).status==401||((NativeApi.HttpFailure)e).status==403));
@@ -273,7 +274,7 @@ public final class MainActivity extends Activity {
     private void showDashboard(String message){
         if(relockRequired||!unlocked||(!foreground&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))){lockSession();return;}
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring,this::exportReport,this::markInbox,this::receiptOperation);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring,this::exportReport,this::markInbox,this::receiptOperation,this::adminOperation);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -292,6 +293,10 @@ public final class MainActivity extends Activity {
                 post(()->{state=next;setBusy(false);result.accept(null);showDashboard("Lançamento salvo no dispositivo");if(network())sync();});
             }catch(Exception e){post(()->{setBusy(false);result.accept("Não foi possível gravar no armazenamento protegido. Nenhum lançamento foi enviado.");});}
         });
+    }
+    private void adminOperation(JSONObject payload,java.util.function.Consumer<String> result){
+        if(state==null||!NativeAdminPolicy.admin(state.optString("role"))){result.accept("Acesso exclusivo de administrador.");return;}
+        privateOperation(next->{api.adminOperation(next,store,payload);return null;},result,true);
     }
     private void markInbox(String id,int page,java.util.function.Consumer<String> result){
         privateOperation((next)->{api.markInbox(next,store,id,page);return null;},result,false);
