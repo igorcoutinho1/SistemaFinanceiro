@@ -199,23 +199,55 @@ ui.filterWallet.addEventListener('change', (e) => {
     renderTransactionsList();
 });
 
-function hideAuthForms() {
-    ui.loginForm.style.display = 'none';
-    ui.registerForm.style.display = 'none';
-    ui.forgotForm.style.display = 'none';
-    ui.authMsg.textContent = '';
+const authHeading=document.getElementById('auth-heading');
+const authSubtitle=document.getElementById('auth-subtitle');
+let secondaryBusy=false;
+const authForms=[ui.loginForm,ui.registerForm,ui.forgotForm];
+function resetPasswordVisibility(){
+    for(const button of document.querySelectorAll('[data-password-target]')){
+        const field=document.getElementById(button.dataset.passwordTarget);
+        field.type='password';button.textContent='Mostrar';button.setAttribute('aria-label','Mostrar senha');button.setAttribute('aria-pressed','false');
+    }
 }
-document.getElementById('show-register').addEventListener('click', (e) => { e.preventDefault(); hideAuthForms(); ui.registerForm.style.display = 'block'; });
-['show-login-from-reg', 'show-login-from-forgot'].forEach(id => {
-    document.getElementById(id).addEventListener('click', (e) => { e.preventDefault(); hideAuthForms(); ui.loginForm.style.display = 'block'; });
-});
-document.getElementById('show-forgot').addEventListener('click', (e) => { e.preventDefault(); hideAuthForms(); ui.forgotForm.style.display = 'block'; });
+for(const button of document.querySelectorAll('[data-password-target]')){
+    button.addEventListener('click',()=>{
+        const field=document.getElementById(button.dataset.passwordTarget);
+        const visible=field.type==='password';
+        field.type=visible?'text':'password';
+        button.textContent=visible?'Ocultar':'Mostrar';
+        button.setAttribute('aria-label',visible?'Ocultar senha':'Mostrar senha');
+        button.setAttribute('aria-pressed',String(visible));
+    });
+}
+function hideAuthForms() {
+    for(const form of authForms)form.style.display='none';
+    resetPasswordVisibility();ui.authMsg.textContent='';
+}
+function switchAuth(form,heading,subtitle,focus=false){
+    hideAuthForms();form.style.display='block';
+    authHeading.textContent=heading;authSubtitle.textContent=subtitle;
+    if(focus)form.querySelector('input')?.focus();
+}
+function openLogin(focus=false){switchAuth(ui.loginForm,'Acesse sua conta','Organize suas finanças em família.',focus);}
+function authLink(id,run){
+    document.getElementById(id).addEventListener('click',e=>{e.preventDefault();if(!loginBusy&&!secondaryBusy)run();});
+}
+authLink('show-register',()=>switchAuth(ui.registerForm,'Crie sua conta','Comece a organizar suas finanças em família.',true));
+for(const id of ['show-login-from-reg','show-login-from-forgot'])authLink(id,()=>openLogin(true));
+authLink('show-forgot',()=>switchAuth(ui.forgotForm,'Recupere sua senha','Informe o e-mail usado na sua conta.',true));
+function setSecondaryBusy(form,busy){
+    secondaryBusy=busy;form.setAttribute('aria-busy',String(busy));
+    form.querySelector('button[type="submit"]').disabled=busy;
+}
+function authFeedback(message,tone='text'){
+    ui.authMsg.style.color='var(--'+tone+')';ui.authMsg.textContent=message;
+}
 
 let loginBusy=false;
 const authBox=document.getElementById('login-view'),progress=document.getElementById('login-progress'),loginSubmit=document.getElementById('login-submit');
 function loginStage(stage){
     const busy=stage!=='idle';
-    loginBusy=busy;authBox.dataset.loading=String(busy);
+    loginBusy=busy;authBox.dataset.loading=String(busy);if(busy)resetPasswordVisibility();
     progress.hidden=!busy;loginSubmit.disabled=busy;
     if(busy){
         document.getElementById('login-progress-title').textContent=stage==='auth'?'Autenticando…':'Preparando seu painel…';
@@ -224,7 +256,7 @@ function loginStage(stage){
     }
 }
 function showLogin(){
-    loginStage('idle');hideAuthForms();ui.loginForm.style.display='block';
+    loginStage('idle');openLogin();
     document.getElementById('login-password').value='';
 }
 // Não executar consultas Supabase dentro do callback síncrono de Auth.
@@ -285,7 +317,7 @@ supabase.auth.onAuthStateChange((event, session) => {
 });
 
 ui.loginForm.addEventListener('submit', async (e) => {
-    e.preventDefault();if(loginBusy)return;
+    e.preventDefault();if(loginBusy||secondaryBusy)return;
     const email=document.getElementById('login-email').value.trim(),password=document.getElementById('login-password').value;
     loginStage('auth');
     try{
@@ -301,29 +333,31 @@ ui.loginForm.addEventListener('submit', async (e) => {
 });
 
 ui.registerForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    ui.authMsg.style.color = 'var(--text)';
-    ui.authMsg.textContent = 'Criando conta...';
-    const fullName = document.getElementById('reg-name').value.trim();
-    const { error } = await supabase.auth.signUp({
-        email: document.getElementById('reg-email').value,
-        password: document.getElementById('reg-password').value,
-        options: { data: { full_name: fullName }, emailRedirectTo: `${window.location.origin}/success.html` }
-    });
-    if (error) { ui.authMsg.style.color = 'var(--danger)'; ui.authMsg.textContent = 'Erro: ' + error.message; }
-    else { ui.authMsg.style.color = 'var(--success)'; ui.authMsg.textContent = 'Cadastro realizado! Verifique o seu e-mail para confirmar.'; }
+    e.preventDefault();if(secondaryBusy||loginBusy)return;
+    setSecondaryBusy(ui.registerForm,true);resetPasswordVisibility();authFeedback('Criando conta…');
+    try{
+        const {error}=await supabase.auth.signUp({
+            email:document.getElementById('reg-email').value.trim(),
+            password:document.getElementById('reg-password').value,
+            options:{data:{full_name:document.getElementById('reg-name').value.trim()},emailRedirectTo:`${window.location.origin}/success.html`}
+        });
+        if(error)throw error;
+        document.getElementById('reg-password').value='';
+        if(!loginBusy&&ui.registerForm.style.display!=='none')authFeedback('Confira seu e-mail para continuar o cadastro.','success');
+    }catch{
+        if(!loginBusy&&ui.registerForm.style.display!=='none')authFeedback('Não foi possível criar a conta. Confira os campos e a conexão ou tente recuperar a senha.','danger');
+    }finally{setSecondaryBusy(ui.registerForm,false);}
 });
-
 ui.forgotForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    ui.authMsg.style.color = 'var(--text)';
-    ui.authMsg.textContent = 'Enviando link...';
-    const { error } = await supabase.auth.resetPasswordForEmail(
-        document.getElementById('forgot-email').value,
-        { redirectTo: `${window.location.origin}/success.html` }
-    );
-    if (error) { ui.authMsg.style.color = 'var(--danger)'; ui.authMsg.textContent = 'Não foi possível solicitar a recuperação. Tente novamente.'; }
-    else { ui.authMsg.style.color = 'var(--success)'; ui.authMsg.textContent = 'Se o e-mail estiver cadastrado, você receberá as instruções de recuperação.'; }
+    e.preventDefault();if(secondaryBusy||loginBusy)return;
+    setSecondaryBusy(ui.forgotForm,true);authFeedback('Enviando link…');
+    try{
+        const {error}=await supabase.auth.resetPasswordForEmail(document.getElementById('forgot-email').value.trim(),{redirectTo:`${window.location.origin}/success.html`});
+        if(error)throw error;
+        if(!loginBusy&&ui.forgotForm.style.display!=='none')authFeedback('Se o e-mail estiver cadastrado, você receberá as instruções de recuperação. Confira também o spam.','success');
+    }catch{
+        if(!loginBusy&&ui.forgotForm.style.display!=='none')authFeedback('Não foi possível solicitar a recuperação. Confira a conexão e tente novamente.','danger');
+    }finally{setSecondaryBusy(ui.forgotForm,false);}
 });
 
 document.getElementById('btn-logout').addEventListener('click', () => {

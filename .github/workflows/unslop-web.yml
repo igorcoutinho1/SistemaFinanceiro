@@ -11,3 +11,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 scripts/check_secrets.py
       - run: python3 scripts/test_design_system.py
+      - run: node --input-type=module --check < frontend/js/app.js

@@ -32,5 +32,14 @@ assert all(i in p.labels for i in ['login-email','login-password','reg-name','re
 assert '[hidden]{display:none!important}' in style
 assert '@import url("./tokens.css")' in style
 assert 'css/components.css' in html
-assert (root/'VERSION').read_text().strip()=='1.1.0'
+assert (root/'VERSION').read_text().strip()=='1.1.1'
 print('PASS: contrast, navigation, IDs, labels, tokens and candidate version')
+
+assert contrast('#64748b','#ffffff')>=3
+assert contrast('#8794a5','#1c2027')>=3
+assert 'css/auth.css' in html
+assert 'id="auth-heading"' in html
+assert html.count('data-password-target=')==2
+assert all(x in p.ids for x in ['auth-heading','reg-password-hint'])
+assert 'autocomplete="current-password"' in html and 'autocomplete="new-password"' in html
+print('PASS: phase 2 authentication structure and field contrast')
