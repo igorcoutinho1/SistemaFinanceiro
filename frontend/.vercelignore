@@ -1,9 +1,0 @@
-.env
-.env.*
-*.env
-*.pem
-*.key
-*.p12
-*.pfx
-.git
-.vercel

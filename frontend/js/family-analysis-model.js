@@ -1,7 +1,0 @@
-export function canDelete(t,role,user){if(!t||t.edit_revision==null||(t.card_reference_date&&t.status==='paid'))return false;if(role==='admin')return true;return role==='member'&&!!user&&t.created_by===user&&t.admin_delete_locked===false&&!t.recurrence_id&&!(t.type==='income'&&(/^(Salário Automático - |VA Automático - )/.test(t.title||'')||['Salário Mensal Automático','VA Automático'].includes(t.title)));}
-
-export function cents(v){const n=Math.round(Number(v)*100);if(v==null||!Number.isSafeInteger(n)||n<0)throw Error('Valor inválido');return n;}
-
-export function add(a,b){const n=a+b;if(!Number.isSafeInteger(n))throw Error('Total fora do limite seguro');return n;}
-
-export function familyTotals(rows){const fields=['paid_income','paid_expense','pending_income','pending_expense'];const total={paid_income:0,paid_expense:0,pending_income:0,pending_expense:0,count:0};const people=rows.map(r=>{const p={...r};for(const k of fields){p[k]=cents(r[k]);total[k]=add(total[k],p[k]);}p.count=Number(r.count);if(!Number.isSafeInteger(p.count)||p.count<0)throw Error('Contagem inválida');total.count=add(total.count,p.count);p.balance=p.paid_income-p.paid_expense;p.projected=add(add(p.balance,p.pending_income),-p.pending_expense);return p;});total.balance=total.paid_income-total.paid_expense;total.projected=add(add(total.balance,total.pending_income),-total.pending_expense);return {total,people:people.map(p=>({...p,incomeShare:total.paid_income?p.paid_income/total.paid_income*100:null,expenseShare:total.paid_expense?p.paid_expense/total.paid_expense*100:null}))};}
