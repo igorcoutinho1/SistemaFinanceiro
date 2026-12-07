@@ -1,4 +1,4 @@
-name: Financeiro PRO - Web e Android
+name: Android Beta - APK
 on:
   push:
     branches: [feature/financeiro-unificado]

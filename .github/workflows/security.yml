@@ -1,0 +1,15 @@
+name: Verificar arquivos sensíveis
+on:
+  push:
+    branches: [feature/financeiro-unificado]
+  pull_request:
+    branches: [feature/financeiro-unificado, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_secrets.py
