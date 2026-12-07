@@ -3,6 +3,9 @@ final class NativeUpdatePolicyTest {
     public static void main(String[] args){
         if(!NativeUpdatePolicy.due(1,0,false)||NativeUpdatePolicy.due(1800000,1,false)||!NativeUpdatePolicy.due(1800001,1,false)||NativeUpdatePolicy.due(300000,1,true)||!NativeUpdatePolicy.due(300001,1,true)||!NativeUpdatePolicy.due(10,20,false))throw new AssertionError("schedule");
         if(!NativeUpdatePolicy.shouldNotify(24,25,24,false,false)||NativeUpdatePolicy.shouldNotify(24,25,25,false,false)||!NativeUpdatePolicy.shouldNotify(24,25,25,true,false)||NativeUpdatePolicy.shouldNotify(24,25,25,true,true)||NativeUpdatePolicy.shouldNotify(25,25,24,true,false)||NativeUpdatePolicy.shouldNotify(24,25,26,true,false))throw new AssertionError("notification");
+        if(!NativeUpdatePolicy.cacheFresh(1000,999)||NativeUpdatePolicy.cacheFresh(61000,1000)||NativeUpdatePolicy.cacheFresh(999,1000)||NativeUpdatePolicy.cacheFresh(1000,0))throw new AssertionError("cache TTL");
+        if(NativeUpdatePolicy.apiAllowed(1000,1001)||!NativeUpdatePolicy.apiAllowed(1001,1001)||NativeUpdatePolicy.retryAt(1000,0)!=3601000||NativeUpdatePolicy.retryAt(1000,9000000)!=9000000)throw new AssertionError("API backoff");
+        if(NativeUpdatePolicy.headerRetryAt(1000,"120","300")!=300000||NativeUpdatePolicy.headerRetryAt(1000,"invalid",null)!=0)throw new AssertionError("retry headers");
         System.out.println("NativeUpdatePolicyTest OK");
     }
 }

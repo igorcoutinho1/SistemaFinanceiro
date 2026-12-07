@@ -26,14 +26,15 @@ import javax.net.ssl.HttpsURLConnection;
 /** Public release channel only. No financial data, access tokens or installation secrets. */
 final class NativeUpdater {
     private static final String REPO="igorcoutinho1/SistemaFinanceiro";
+    private static final String CHANNEL="https://raw.githubusercontent.com/"+REPO+"/android-update-channel/android-beta.json";
     private static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=100";
     private static final String DOWNLOAD="https://github.com/"+REPO+"/releases/download/";
     private static final long MAX_APK=100L*1024*1024;
     private static final java.util.concurrent.locks.ReentrantLock CHECK_LOCK=new java.util.concurrent.locks.ReentrantLock();
     private static final Object APK_LOCK=new Object();
     private static final class ChannelHttpFailure extends IOException {
-        final int status;
-        ChannelHttpFailure(int status){super("HTTP "+status);this.status=status;}
+        final int status;final long retryAt;
+        ChannelHttpFailure(int status,long retryAt){super("HTTP "+status);this.status=status;this.retryAt=retryAt;}
     }
     private final Activity a;
     private final BooleanSupplier network,canShow;
@@ -53,6 +54,13 @@ final class NativeUpdater {
     private void post(Runnable r){a.runOnUiThread(()->{if(alive())r.run();});}
     private boolean showing(){return dialog!=null&&dialog.isShowing();}
     private void message(String title,String text){if(!alive()||!canShow.getAsBoolean())return;dialog=new AlertDialog.Builder(a).setTitle(title).setMessage(text).setPositiveButton("OK",null).show();}
+    private void channelUnavailable(String text){
+        if(!alive()||!canShow.getAsBoolean())return;
+        dialog=new AlertDialog.Builder(a).setTitle("Atualização indisponível").setMessage(text)
+            .setNegativeButton("Fechar",null).setPositiveButton("Releases oficiais",(d,w)->{
+                try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+REPO+"/releases")));}catch(RuntimeException ignored){}
+            }).show();
+    }
     void check(boolean manual){
         if(!alive()||working||(manual&&(showing()||!canShow.getAsBoolean())))return;
         if(!network.getAsBoolean()){if(manual)message("Sem internet","Conecte-se para verificar atualizações.");return;}
@@ -74,7 +82,7 @@ final class NativeUpdater {
                     dialog=new AlertDialog.Builder(a).setTitle("Atualização disponível").setMessage("Versão "+r.name+"\nTamanho: "+String.format(Locale.US,"%.1f MB",r.size/1048576.0)+"\n\nO APK será verificado antes da instalação. Seus dados locais são preservados quando a assinatura é compatível.")
                         .setNegativeButton("Depois",null).setPositiveButton("Baixar", (d,w)->download(r)).show();
                 });
-            }catch(Exception e){post(()->{working=false;if(showing())dialog.dismiss();if(manual)message("Atualização indisponível",explain(e));});}
+            }catch(Exception e){post(()->{working=false;if(showing())dialog.dismiss();if(manual)channelUnavailable(explain(e));});}
         });
     }
     static boolean autoWifi(Context c){
@@ -145,7 +153,7 @@ final class NativeUpdater {
     }
     private static String explain(Exception e){
         if(e instanceof ChannelHttpFailure){int status=((ChannelHttpFailure)e).status;
-            if(status==403||status==429)return "O GitHub limitou ou recusou a consulta (HTTP "+status+"). Tente novamente mais tarde ou consulte a release oficial.";
+            if(status==403||status==429)return "O canal de atualização está temporariamente limitado (HTTP "+status+"). Tente mais tarde ou abra as releases oficiais.";
             return "O canal de atualização retornou HTTP "+status+". Consulte a release oficial.";
         }
         if(e instanceof java.net.UnknownHostException)return "Não foi possível resolver o endereço do GitHub. Confira DNS e conexão.";
@@ -159,15 +167,38 @@ final class NativeUpdater {
         return "Não foi possível consultar ou validar o canal de atualização. Consulte a release oficial e tente novamente.";
     }
     private static Release latest(Context context) throws Exception {
-        try{return latestFromApi(context);}
-        catch(Exception primary){
-            // Public REST API may be rate-limited. Direct versioned assets use a separate path.
-            // Never convert a failed API lookup into a false "up to date" result.
-            try{Release fallback=probeDirect(context);if(fallback!=null)return fallback;}
-            catch(Exception secondary){primary.addSuppressed(secondary);}
-            throw primary;
+        android.content.SharedPreferences prefs=updatePrefs(context);
+        long now=System.currentTimeMillis();
+        // Only a recently validated authoritative response may answer "up to date".
+        if(NativeUpdatePolicy.cacheFresh(now,prefs.getLong("channel_cache_time",0))){
+            try{return newer(parseRelease(context,new JSONObject(prefs.getString("channel_cache","")),-1,-1));}
+            catch(Exception invalid){prefs.edit().remove("channel_cache_time").remove("channel_cache").apply();}
         }
+        Exception primary;
+        try{
+            String raw=read(CHANNEL,16384);
+            Release official=parseRelease(context,new JSONObject(raw),-1,-1);
+            // Refuse a regressing channel pointer; do not cache it.
+            int last=prefs.getInt("channel_highest_code",0);
+            if(official.code<last)throw new IOException("Invalid manifest");
+            prefs.edit().putString("channel_cache",raw).putLong("channel_cache_time",now)
+                .putInt("channel_highest_code",official.code).apply();
+            return newer(official);
+        }catch(Exception e){primary=e;}
+        // REST is a fallback, never a prerequisite for a normal update check.
+        if(NativeUpdatePolicy.apiAllowed(now,prefs.getLong("api_retry_at",0))){
+            try{Release result=latestFromApi(context);prefs.edit().remove("api_retry_at").apply();return result;}
+            catch(ChannelHttpFailure e){
+                if(e.status==403||e.status==429)prefs.edit().putLong("api_retry_at",NativeUpdatePolicy.retryAt(now,e.retryAt)).apply();
+                primary.addSuppressed(e);
+            }catch(Exception e){primary.addSuppressed(e);}
+        }
+        // Direct probes may establish a newer valid release; absence is not proof of freshness.
+        try{Release fallback=probeDirect(context);if(fallback!=null)return fallback;}
+        catch(Exception secondary){primary.addSuppressed(secondary);}
+        throw primary;
     }
+    private static Release newer(Release r){return r.code>BuildConfig.VERSION_CODE?r:null;}
     private static Release probeDirect(Context context) throws Exception {
         Release found=null;int misses=0;
         for(int code=BuildConfig.VERSION_CODE+1;code<=BuildConfig.VERSION_CODE+12&&misses<3;code++){
@@ -195,14 +226,17 @@ final class NativeUpdater {
     private static Release readRelease(Context context,int best,long expectedSize) throws Exception {
         String prefix=DOWNLOAD+"android-beta-"+best+"/";
         JSONObject info=new JSONObject(read(prefix+"update.json",16384));
-        String name=info.getString("versionName"),hash=info.getString("sha256");long size=info.getLong("size");
-        if(info.getInt("versionCode")!=best||!context.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||(expectedSize>=0&&size!=expectedSize))throw new IOException("Invalid manifest");
+        return parseRelease(context,info,best,expectedSize);
+    }
+    private static Release parseRelease(Context context,JSONObject info,int expectedCode,long expectedSize) throws Exception {
+        int best=info.getInt("versionCode");String name=info.getString("versionName"),hash=info.getString("sha256");long size=info.getLong("size");
+        if(best<1||best>999999999||(expectedCode>=0&&best!=expectedCode)||!context.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||(expectedSize>=0&&size!=expectedSize))throw new IOException("Invalid manifest");
         return new Release(best,name,hash,size);
     }
     private static boolean allowed(URL u){
         String host=u.getHost().toLowerCase(Locale.ROOT);
         return "https".equals(u.getProtocol())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&
-            (host.equals("api.github.com")||host.equals("github.com")||host.equals("release-assets.githubusercontent.com")||host.equals("objects.githubusercontent.com")||host.equals("github-releases.githubusercontent.com"));
+            (host.equals("raw.githubusercontent.com")||host.equals("api.github.com")||host.equals("github.com")||host.equals("release-assets.githubusercontent.com")||host.equals("objects.githubusercontent.com")||host.equals("github-releases.githubusercontent.com"));
     }
     private static HttpsURLConnection open(String value) throws Exception {
         URL url=new URL(value);
@@ -211,7 +245,7 @@ final class NativeUpdater {
             HttpsURLConnection c=(HttpsURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","Financeiro-PRO-Android");
             if("api.github.com".equals(url.getHost())){c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");}
             int status=c.getResponseCode();if(status>=200&&status<300)return c;
-            String next=c.getHeaderField("Location");c.disconnect();if((status==301||status==302||status==303||status==307||status==308)&&next!=null){url=new URL(url,next);continue;}throw new ChannelHttpFailure(status);
+            String next=c.getHeaderField("Location");long retryAt=NativeUpdatePolicy.headerRetryAt(System.currentTimeMillis(),c.getHeaderField("Retry-After"),"0".equals(c.getHeaderField("X-RateLimit-Remaining"))?c.getHeaderField("X-RateLimit-Reset"):null);c.disconnect();if((status==301||status==302||status==303||status==307||status==308)&&next!=null){url=new URL(url,next);continue;}throw new ChannelHttpFailure(status,retryAt);
         }
         throw new IOException("Redirect limit");
     }
