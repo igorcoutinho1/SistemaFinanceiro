@@ -1,0 +1,23 @@
+# Dados ficticios: caso|tipo|status|valor
+# @caso|pago centavos|pendente centavos|quantidade paga|quantidade pendente|percentual (-1 sem total)
+mixed|income|paid|1000.10
+mixed|income|pending|50.40
+mixed|expense|paid|300.20
+mixed|expense|pending|100.30
+mixed|transfer|paid|200.00
+mixed|expense|cancelled|20.00
+@mixed|30020|10030|1|1|75
+cents|expense|paid|0.10
+cents|expense|paid|0.20
+cents|expense|pending|0.70
+@cents|30|70|2|1|30
+paid|expense|paid|99.99
+@paid|9999|0|1|0|100
+pending|expense|pending|99.99
+@pending|0|9999|0|1|0
+half|expense|paid|1.00
+half|expense|pending|7.00
+@half|100|700|1|1|13
+zero|expense|paid|0.00
+@zero|0|0|1|0|-1
+@empty|0|0|0|0|-1
