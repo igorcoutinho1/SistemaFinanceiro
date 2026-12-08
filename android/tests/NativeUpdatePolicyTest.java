@@ -6,6 +6,8 @@ final class NativeUpdatePolicyTest {
         if(!NativeUpdatePolicy.cacheFresh(1000,999)||NativeUpdatePolicy.cacheFresh(61000,1000)||NativeUpdatePolicy.cacheFresh(999,1000)||NativeUpdatePolicy.cacheFresh(1000,0))throw new AssertionError("cache TTL");
         if(NativeUpdatePolicy.apiAllowed(1000,1001)||!NativeUpdatePolicy.apiAllowed(1001,1001)||NativeUpdatePolicy.retryAt(1000,0)!=3601000||NativeUpdatePolicy.retryAt(1000,9000000)!=9000000)throw new AssertionError("API backoff");
         if(NativeUpdatePolicy.headerRetryAt(1000,"120","300")!=300000||NativeUpdatePolicy.headerRetryAt(1000,"invalid",null)!=0)throw new AssertionError("retry headers");
+        if(NativeUpdatePolicy.automaticDue(60000,1,false,true)||!NativeUpdatePolicy.automaticDue(60001,1,false,true)||NativeUpdatePolicy.automaticDue(60001,1,false,false)||!NativeUpdatePolicy.automaticDue(1800001,1,false,false)||!NativeUpdatePolicy.automaticDue(300001,1,true,false))throw new AssertionError("independent foreground/background timing");
+        if(!NativeUpdatePolicy.shouldNotify(36,37,36,false,false)||!NativeUpdatePolicy.shouldNotify(36,37,37,true,false)||NativeUpdatePolicy.shouldNotify(37,37,36,true,false))throw new AssertionError("upgrade 36 to 37");
         System.out.println("NativeUpdatePolicyTest OK");
     }
 }

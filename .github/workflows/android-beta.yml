@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   web:
-    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.5 homologado no HEAD') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -21,16 +20,15 @@ jobs:
           python3 scripts/test_design_system.py
           node --input-type=module --check < frontend/js/app.js
           node scripts/test_payments.mjs
-          test "$(cat VERSION)" = "1.1.2"
+          test "$(cat VERSION)" = "1.1.3"
       - name: Web candidata para homologacao
         uses: actions/upload-artifact@v4
         with:
-          name: Financeiro-PRO-Web-1.1.2
+          name: Financeiro-PRO-Web-1.1.3
           path: frontend/
           if-no-files-found: error
           retention-days: 14
   build:
-    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.5 homologado no HEAD') }}
     name: Android - testes e APK
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
@@ -142,15 +140,15 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-2.0.5-beta.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-2.0.5-beta.apk > dist/assinatura.txt
-          (cd dist && sha256sum Financeiro-PRO-2.0.5-beta.apk > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-2.0.5-beta.apk > dist/apk-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Financeiro-PRO-2.0.6-beta.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Financeiro-PRO-2.0.6-beta.apk > dist/assinatura.txt
+          (cd dist && sha256sum Financeiro-PRO-2.0.6-beta.apk > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Financeiro-PRO-2.0.6-beta.apk > dist/apk-info.txt
           grep -F "package: name='br.com.financeiropro.app.nativebeta'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
-          grep -F "versionName='2.0.5-beta'" dist/apk-info.txt
-          grep -F "versionCode='36'" dist/apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-2.0.5-beta.apk AndroidManifest.xml > dist/manifest-info.txt
+          grep -F "versionName='2.0.6-beta'" dist/apk-info.txt
+          grep -F "versionCode='37'" dist/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree dist/Financeiro-PRO-2.0.6-beta.apk AndroidManifest.xml > dist/manifest-info.txt
           grep -F 'br.com.financeiropro.app.MainActivity' dist/manifest-info.txt
           if grep -F 'com.google.androidbrowserhelper.trusted' dist/manifest-info.txt; then exit 1; fi
           grep -F 'android.permission.INTERNET' dist/manifest-info.txt
@@ -166,21 +164,21 @@ jobs:
           import json
           m=json.load(open('/tmp/channel.json'))
           assert m['packageName']=='br.com.financeiropro.app.nativebeta'
-          assert m['versionCode']==35 and m['versionName']=='2.0.4-beta'
+          assert m['versionCode']==36 and m['versionName']=='2.0.5-beta'
           PY
       - name: Conferir compatibilidade com APK oficial anterior
         run: |
           set -eu
           mkdir -p previous-release
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
-            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-35/Financeiro-PRO-android-35.apk -o previous-release/previous.apk
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-36/Financeiro-PRO-android-36.apk -o previous-release/previous.apk
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
-            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-35/update.json -o previous-release/update.json
+            https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-36/update.json -o previous-release/update.json
           python3 - <<'PY'
           import hashlib,json,pathlib
           p=pathlib.Path('previous-release/previous.apk')
           m=json.loads(pathlib.Path('previous-release/update.json').read_text())
-          assert m['versionCode']==35 and m['versionName']=='2.0.4-beta'
+          assert m['versionCode']==36 and m['versionName']=='2.0.5-beta'
           assert m['packageName']=='br.com.financeiropro.app.nativebeta'
           assert m['size']==p.stat().st_size
           assert m['sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
@@ -191,7 +189,7 @@ jobs:
           grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' dist/assinatura.txt | sort > previous-release/new.sha
           test -s previous-release/old.sha
           cmp previous-release/old.sha previous-release/new.sha
-          echo '### Certificado idêntico ao APK oficial 2.0.4' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Certificado idêntico ao APK oficial 2.0.5' >> "$GITHUB_STEP_SUMMARY"
       - name: Habilitar aceleracao KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -226,7 +224,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Financeiro-PRO-Android-Nativo-Beta
-          path: dist/Financeiro-PRO-2.0.5-beta.apk
+          path: dist/Financeiro-PRO-2.0.6-beta.apk
           if-no-files-found: error
           retention-days: 30
       - name: Relatorios tecnicos separados
@@ -242,11 +240,11 @@ jobs:
         if: steps.signing.outputs.signed == 'true'
         run: |
           mkdir -p update-dist
-          cp dist/Financeiro-PRO-2.0.5-beta.apk update-dist/Financeiro-PRO-android-36.apk
+          cp dist/Financeiro-PRO-2.0.6-beta.apk update-dist/Financeiro-PRO-android-37.apk
           python3 - <<'PY'
           import hashlib,json,pathlib
-          p=pathlib.Path('update-dist/Financeiro-PRO-android-36.apk')
-          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':36,'versionName':'2.0.5-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-37.apk')
+          manifest={'packageName':'br.com.financeiropro.app.nativebeta','versionCode':37,'versionName':'2.0.6-beta','sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
           pathlib.Path('update-dist/update.json').write_text(json.dumps(manifest),encoding='utf-8')
           PY
       - uses: actions/upload-artifact@v4
@@ -257,89 +255,59 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   publish:
-    name: Publicar Android homologado e avancar indice oficial
-    if: ${{ github.ref == 'refs/heads/feature/financeiro-unificado' && github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.5 homologado no HEAD' }}
+    name: Publicar beta de teste e avancar indice oficial
+    needs: [web, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/financeiro-unificado' && github.event.head_commit.message == 'Beta 2.0.6 para homologar atualizacao automatica' && needs.build.outputs.signed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
     steps:
-      - name: Confirmar execucao aprovada e artefatos exatos
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47965791000" > /tmp/approved-run.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47965791000/artifacts" > /tmp/approved-artifacts.json
-          python3 - <<'PY'
-          import json
-          run=json.load(open('/tmp/approved-run.json'))
-          assert run['head_sha']=='e9c2fa32288ab9389fda6c5735a3b2f0d2c4b08c'
-          assert run['head_branch']=='feature/financeiro-unificado'
-          assert run['status']=='completed' and run['conclusion']=='success'
-          items={a['name']:a for a in json.load(open('/tmp/approved-artifacts.json'))['artifacts']}
-          for name,ident in [('Android-Signed-Update',16124374208),('Financeiro-PRO-Android-Nativo-Beta',16124109753)]:
-              assert items[name]['id']==ident and not items[name]['expired']
-          PY
       - uses: actions/download-artifact@v4
         with:
           name: Android-Signed-Update
           path: update-dist
-          run-id: 47965791000
-          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: Financeiro-PRO-Android-Nativo-Beta
-          path: homologated
-          run-id: 47965791000
-          github-token: ${{ github.token }}
-      - name: Verificar APK identico ao homologado e manifesto
+          path: validated
+      - name: Conferir bytes e manifesto
         run: |
           set -eu
-          cmp homologated/Financeiro-PRO-2.0.5-beta.apk update-dist/Financeiro-PRO-android-36.apk
+          cmp validated/Financeiro-PRO-2.0.6-beta.apk update-dist/Financeiro-PRO-android-37.apk
           python3 - <<'PY'
           import hashlib,json,pathlib
-          p=pathlib.Path('update-dist/Financeiro-PRO-android-36.apk')
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-37.apk')
           m=json.loads(pathlib.Path('update-dist/update.json').read_text())
+          assert m['versionCode']==37 and m['versionName']=='2.0.6-beta'
           assert m['packageName']=='br.com.financeiropro.app.nativebeta'
-          assert m['versionCode']==36 and m['versionName']=='2.0.5-beta'
-          assert m['size']==p.stat().st_size
-          assert m['sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
+          assert m['size']==p.stat().st_size and m['sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
           PY
-      - name: Publicar sem sobrescrever release
+      - name: Publicar beta sem sobrescrever
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if gh release view android-beta-36 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view android-beta-37 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release existente; verificar antes de prosseguir."
             exit 1
           fi
-          gh api "repos/$GITHUB_REPOSITORY/compare/e9c2fa32288ab9389fda6c5735a3b2f0d2c4b08c...$GITHUB_SHA" > /tmp/source-compare.json
-          python3 - <<'PY'
-          import json
-          c=json.load(open('/tmp/source-compare.json'))
-          assert c['status'] in ('ahead','identical')
-          assert c['merge_base_commit']['sha']=='e9c2fa32288ab9389fda6c5735a3b2f0d2c4b08c'
-          assert all(f['filename'] in ('.github/workflows/android-beta.yml','docs/UNIFIED_UPDATE_CHANNEL.md') for f in c['files'])
-          PY
-          gh release create android-beta-36 update-dist/Financeiro-PRO-android-36.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 2.0.5 Beta" --notes "Central de pagamentos aprovada pelo usuario; APK instalado manualmente para homologacao. Artefato da execucao 47965791000, sem recompilacao. Fonte homologada e9c2fa32288ab9389fda6c5735a3b2f0d2c4b08c; tag no commit de publicacao, com apenas CI/documentacao alterados."
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 60 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-36/update.json -o /tmp/published.json
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 120 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-36/Financeiro-PRO-android-36.apk -o /tmp/published.apk
+          gh release create android-beta-37 update-dist/Financeiro-PRO-android-37.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 2.0.6 Beta" --notes "Beta de homologacao da atualizacao automatica. CI aprovado; validacao no celular pendente. Consulta fresca, verificacoes independentes, diagnostico e refinamento pontual."
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 60 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-37/update.json -o /tmp/published.json
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 120 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-37/Financeiro-PRO-android-37.apk -o /tmp/published.apk
           cmp update-dist/update.json /tmp/published.json
-          cmp update-dist/Financeiro-PRO-android-36.apk /tmp/published.apk
+          cmp update-dist/Financeiro-PRO-android-37.apk /tmp/published.apk
       - uses: actions/checkout@v5
         with:
           ref: android-update-channel
           path: channel
-      - name: Avancar manifesto somente apos release verificada
+      - name: Avancar manifesto somente apos verificacao
         run: |
           set -eu
           python3 - <<'PY'
           import json,pathlib
           old=json.loads(pathlib.Path('channel/android-beta.json').read_text())
           new=json.loads(pathlib.Path('update-dist/update.json').read_text())
-          assert new['versionCode']>old['versionCode']
+          assert old['versionCode']==36 and new['versionCode']==37
           assert new['packageName']==old['packageName']
           PY
           cp update-dist/update.json channel/android-beta.json
@@ -347,5 +315,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add android-beta.json
-          git commit -m 'Atualizar indice oficial Android 2.0.5'
+          git commit -m 'Atualizar indice oficial Android 2.0.6'
           git push origin HEAD:android-update-channel

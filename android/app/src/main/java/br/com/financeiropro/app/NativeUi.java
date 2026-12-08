@@ -227,7 +227,7 @@ final class NativeUi {
         label(c,money(m.pendingAmount),22,red,true,10);
         if(m.total.signum()>0)bar(c,"Quitado por valor: "+m.percent()+"%",m.paidAmount,m.total,green);
         else label(c,"Sem compromissos a liquidar no mês.",14,muted,false,8);
-        label(c,"Total de compromissos: "+money(m.total),13,fg,false,8);
+        label(c,m.total.signum()>0?money(m.paidAmount)+" pagos de "+money(m.total):"Total de compromissos: "+money(m.total),13,fg,false,12);
         control(c,"Ver contas pagas ("+m.paid.size()+")",()->{query="";filter=5;navigate(1);},false);
         control(c,"Ver contas pendentes ("+m.pending.size()+")",()->{query="";filter=6;navigate(1);},false);
         label(c,"Vencimentos do mês sincronizado, não datas efetivas de pagamento. Operações na fila não entram nos totais.",12,muted,false,4);
@@ -824,7 +824,7 @@ final class NativeUi {
         label(alerts,"Receitas previstas, permissão do Android, avisos de versão e Wi-Fi são configurações deste aparelho.",12,muted,false,6);
         CheckBox wifi=new CheckBox(a);wifi.setText("Baixar APK automaticamente via Wi-Fi não tarifado");wifi.setTextColor(fg);wifi.setChecked(NativeUpdater.autoWifi(a));add(alerts,wifi,4);
         wifi.setOnCheckedChangeListener((b,on)->{a.getSharedPreferences("native_updates",Context.MODE_PRIVATE).edit().putBoolean("auto_wifi",on).apply();NativeNotifications.refreshUpdates(a);});
-        label(alerts,"O Android confirma a instalação. Verificações periódicas podem atrasar.",12,muted,false,8);
+        label(alerts,"Consulta ao reabrir o app e tarefas periódicas a cada 30 minutos (o Android pode adiar). O download em Wi-Fi é opcional; a instalação exige confirmação.",12,muted,false,8);
         LinearLayout updates=card(p,surface);label(updates,"Atualizações do aplicativo",17,fg,true,8);label(updates,"Versão instalada: "+BuildConfig.VERSION_NAME,14,muted,false,8);label(updates,"Baixe novas versões assinadas pelo mesmo desenvolvedor. O Android solicitará sua confirmação.",13,muted,false,8);control(updates,"Verificar atualizações",checkUpdates,true);
         control(updates,"Diagnóstico de avisos de versão",()->new AlertDialog.Builder(a,dialogTheme()).setTitle("Diagnóstico de atualizações").setMessage(NativeUpdater.diagnostics(a)).setPositiveButton("OK",null).show(),false);
         control(p,"Sair e apagar dados locais",logout,false);label(p,"Financeiro PRO • "+BuildConfig.VERSION_NAME+" • Android nativo",12,muted,false,0);

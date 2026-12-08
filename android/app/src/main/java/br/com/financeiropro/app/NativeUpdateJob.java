@@ -20,7 +20,7 @@ public final class NativeUpdateJob extends JobService {
                 ConnectivityManager cm=getSystemService(ConnectivityManager.class);
                 NetworkCapabilities nc=cm.getNetworkCapabilities(cm.getActiveNetwork());
                 if(nc==null||!nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)){retry=true;getSharedPreferences("native_updates",0).edit().putString("job_status",new java.util.Date()+" • rede não validada").apply();}
-                else{NativeUpdater.checkInBackground(this);getSharedPreferences("native_updates",0).edit().putString("job_status",new java.util.Date()+" • concluída (consulte origem e resultado)").apply();}
+                else{boolean checked=NativeUpdater.checkInBackground(this);getSharedPreferences("native_updates",0).edit().putString("job_status",new java.util.Date()+(checked?" • consulta concluída":" • intervalo ainda não vencido ou avisos desativados")).apply();}
             }catch(Exception e){retry=true;getSharedPreferences("native_updates",0).edit().putString("job_status",new java.util.Date()+" • falha ou interrupção").apply();}
             finally{final boolean again=retry;main.post(()->{
                 if(runs.get(params.getJobId())==run){runs.remove(params.getJobId());jobFinished(params,again&&(NativeNotifications.wantsUpdates(this)||NativeUpdater.autoWifi(this)));}

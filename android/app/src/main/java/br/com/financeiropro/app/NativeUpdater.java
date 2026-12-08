@@ -39,7 +39,7 @@ final class NativeUpdater {
     private final Activity a;
     private final BooleanSupplier network,canShow;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private boolean working,closed,awaitingPermission;
+    private boolean working,automaticRunning,closed,awaitingPermission;
     private AlertDialog dialog;
     private File ready;
     private Release readyRelease;
@@ -66,9 +66,9 @@ final class NativeUpdater {
         if(!network.getAsBoolean()){if(manual)message("Sem internet","Conecte-se para verificar atualizações.");return;}
         if(!manual){
             if(!NativeNotifications.wantsUpdates(a)&&!autoWifi(a))return;
-            if(!automaticDue(a))return;
-            working=true;
-            worker.execute(()->{try{checkAutomatically(a.getApplicationContext(),"Primeiro plano");}catch(Exception ignored){}finally{post(()->working=false);}});
+            if(automaticRunning||!automaticDue(a,"Primeiro plano"))return;
+            automaticRunning=true;
+            worker.execute(()->{try{checkAutomatically(a.getApplicationContext(),"Primeiro plano");}catch(Exception ignored){}finally{post(()->automaticRunning=false);}});
             return;
         }
         working=true;
@@ -94,11 +94,17 @@ final class NativeUpdater {
         return n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
     }
     private static android.content.SharedPreferences updatePrefs(Context c){return c.getSharedPreferences("native_updates",0);}
-    private static boolean automaticDue(Context c){
+    private static String automaticKey(String source){return "Segundo plano".equals(source)?"background":"foreground";}
+    private static boolean automaticDue(Context c,String source){
         android.content.SharedPreferences p=updatePrefs(c);
-        return NativeUpdatePolicy.due(System.currentTimeMillis(),p.getLong("diagnostic_time",0),p.getBoolean("diagnostic_failed",false));
+        String key=automaticKey(source);
+        return NativeUpdatePolicy.automaticDue(System.currentTimeMillis(),p.getLong(key+"_time",0),p.getBoolean(key+"_failed",false),"Primeiro plano".equals(source));
     }
-    static void requestRecheck(Context c){updatePrefs(c).edit().remove("diagnostic_time").apply();}
+    static void requestRecheck(Context c){updatePrefs(c).edit().remove("foreground_time").remove("background_time").remove("channel_cache_time").apply();}
+    private static void recordAutomatic(Context c,String source,boolean failed){
+        String key=automaticKey(source);
+        updatePrefs(c).edit().putLong(key+"_time",System.currentTimeMillis()).putBoolean(key+"_failed",failed).putString(key+"_status",updatePrefs(c).getString("diagnostic_status","")).apply();
+    }
     private static void record(Context c,String status,boolean failed){
         updatePrefs(c).edit().putLong("diagnostic_time",System.currentTimeMillis()).putString("diagnostic_status",status).putBoolean("diagnostic_failed",failed).apply();
     }
@@ -110,29 +116,35 @@ final class NativeUpdater {
         CHECK_LOCK.lockInterruptibly();
         try{updatePrefs(c).edit().putString("diagnostic_source","Manual").apply();return lookup(c);}finally{CHECK_LOCK.unlock();}
     }
-    static void checkInBackground(Context c) throws Exception {checkAutomatically(c,"Segundo plano");}
-    private static void checkAutomatically(Context c,String source) throws Exception {
-        if(!NativeNotifications.wantsUpdates(c)&&!autoWifi(c))return;
-        if(!CHECK_LOCK.tryLock())return;
-        Release r;
+    static boolean checkInBackground(Context c) throws Exception {return checkAutomatically(c,"Segundo plano");}
+    private static boolean checkAutomatically(Context c,String source) throws Exception {
+        if(!NativeNotifications.wantsUpdates(c)&&!autoWifi(c))return false;
+        CHECK_LOCK.lockInterruptibly();
         try{
-            if(!automaticDue(c)||Thread.currentThread().isInterrupted())return;
-            updatePrefs(c).edit().putString("diagnostic_source",source).apply();r=lookup(c);
+            if(!automaticDue(c,source)||Thread.currentThread().isInterrupted())return false;
+            updatePrefs(c).edit().putString("diagnostic_source",source).apply();
+            try{
+                Release r=lookup(c);
+                if(Thread.currentThread().isInterrupted())return false;
+                if(r==null)NativeNotifications.cancelUpdate(c);
+                else{
+                    try{NativeNotifications.update(c,r.code,r.name,false);}catch(RuntimeException ignored){}
+                    if(autoWifi(c)&&wifi(c)){
+                        try{obtain(c,r,true);NativeNotifications.update(c,r.code,r.name,true);}
+                        catch(Exception e){if(!Thread.currentThread().isInterrupted())record(c,"Versão "+r.name+" encontrada; download automático pendente",true);throw e;}
+                    }
+                }
+                recordAutomatic(c,source,false);return true;
+            }catch(Exception e){if(!Thread.currentThread().isInterrupted())recordAutomatic(c,source,true);throw e;}
         }finally{CHECK_LOCK.unlock();}
-        if(Thread.currentThread().isInterrupted())return;
-        if(r==null){NativeNotifications.cancelUpdate(c);return;}
-        try{NativeNotifications.update(c,r.code,r.name,false);}catch(RuntimeException ignored){}
-        if(autoWifi(c)&&wifi(c)&&!Thread.currentThread().isInterrupted()){
-            try{obtain(c,r,true);NativeNotifications.update(c,r.code,r.name,true);}
-            catch(Exception e){if(!Thread.currentThread().isInterrupted())record(c,"Versão "+r.name+" encontrada; download automático pendente",true);throw e;}
-        }
     }
     static String diagnostics(Context c){
         android.content.SharedPreferences p=updatePrefs(c);
         long time=p.getLong("diagnostic_time",0);
         String date=time<=0?"Ainda não registrada":java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,new Locale("pt","BR")).format(new Date(time));
-        return "Última consulta: "+date+"\nOrigem: "+p.getString("diagnostic_source","Não registrada")+"\nResultado: "+p.getString("diagnostic_status","Sem consulta registrada")+"\n"+NativeNotifications.updateDiagnostics(c);
+        return "Última consulta: "+date+"\nOrigem: "+p.getString("diagnostic_source","Não registrada")+"\nResultado: "+p.getString("diagnostic_status","Sem consulta registrada")+"\nÚltima consulta em segundo plano: "+diagnosticDate(p.getLong("background_time",0))+"\nResultado em segundo plano: "+p.getString("background_status","Ainda não registrada")+"\n"+NativeNotifications.updateDiagnostics(c);
     }
+    private static String diagnosticDate(long time){return time<=0?"Ainda não registrada":java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,new Locale("pt","BR")).format(new Date(time));}
     static void cleanupInstalled(Context c){
         synchronized(APK_LOCK){
             android.content.SharedPreferences prefs=c.getSharedPreferences("native_updates",0);
@@ -169,14 +181,10 @@ final class NativeUpdater {
     private static Release latest(Context context) throws Exception {
         android.content.SharedPreferences prefs=updatePrefs(context);
         long now=System.currentTimeMillis();
-        // Only a recently validated authoritative response may answer "up to date".
-        if(NativeUpdatePolicy.cacheFresh(now,prefs.getLong("channel_cache_time",0))){
-            try{return newer(parseRelease(context,new JSONObject(prefs.getString("channel_cache","")),-1,-1));}
-            catch(Exception invalid){prefs.edit().remove("channel_cache_time").remove("channel_cache").apply();}
-        }
+        // Each actual lookup fetches the authoritative public pointer, never a cached negative result.
         Exception primary;
         try{
-            String raw=read(CHANNEL,16384);
+            String raw=read(CHANNEL+"?check="+now,16384);
             Release official=parseRelease(context,new JSONObject(raw),-1,-1);
             // Refuse a regressing channel pointer; do not cache it.
             int last=prefs.getInt("channel_highest_code",0);
@@ -242,7 +250,7 @@ final class NativeUpdater {
         URL url=new URL(value);
         for(int i=0;i<6;i++){
             if(!allowed(url))throw new IOException("Untrusted host");
-            HttpsURLConnection c=(HttpsURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","Financeiro-PRO-Android");
+            HttpsURLConnection c=(HttpsURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","Financeiro-PRO-Android");c.setUseCaches(false);c.setRequestProperty("Cache-Control","no-cache");
             if("api.github.com".equals(url.getHost())){c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");}
             int status=c.getResponseCode();if(status>=200&&status<300)return c;
             String next=c.getHeaderField("Location");long retryAt=NativeUpdatePolicy.headerRetryAt(System.currentTimeMillis(),c.getHeaderField("Retry-After"),"0".equals(c.getHeaderField("X-RateLimit-Remaining"))?c.getHeaderField("X-RateLimit-Reset"):null);c.disconnect();if((status==301||status==302||status==303||status==307||status==308)&&next!=null){url=new URL(url,next);continue;}throw new ChannelHttpFailure(status,retryAt);
