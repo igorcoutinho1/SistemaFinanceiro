@@ -26,7 +26,7 @@ import java.util.*;
 final class NativeUi {
     private static final Locale BR=new Locale("pt","BR");
     private static final String[] TABS={"Início","Lançamentos","Carteiras","Análises","Mais"};
-    private static final String[] FILTERS={"Todos","Receitas","Despesas","Liquidados","Pendentes"};
+    private static final String[] FILTERS={"Todos","Receitas","Despesas","Liquidados","Pendentes","Despesas pagas","Despesas pendentes"};
     private final Activity a;
     private final Runnable sync,logout,checkUpdates;
     interface DraftSaver {void save(NativeDraft draft,java.util.function.Consumer<String> result);}
@@ -196,6 +196,7 @@ final class NativeUi {
         control(p,"Calendário financeiro",this::openCalendar,false);
         LinearLayout hero=card(p,color("#1D4ED8"));label(hero,walletData==null?"Resultado do mês":"Saldo consolidado até o fim do mês",14,color("#DBEAFE"),false,6);label(hero,money(walletData==null?s.result():decimal(walletData,"consolidated")),30,Color.WHITE,true,6);label(hero,walletData==null?"Receitas recebidas menos despesas pagas":"Saldo anterior: "+money(decimal(walletData,"previous")),12,color("#DBEAFE"),false,0);
         LinearLayout pair=row();add(p,pair,12);metric(pair,"Receitas recebidas",s.income,green,true);metric(pair,"Despesas pagas",s.expense,red,false);
+        paymentCenter(p);
         LinearLayout pending=card(p,surface);label(pending,"Previsão do mês",17,fg,true,8);label(pending,"A receber: "+money(s.pendingIncome),14,green,false,5);label(pending,"A pagar: "+money(s.pendingExpense),14,red,false,5);label(pending,"Resultado projetado: "+money(s.projected()),16,fg,true,0);
         NativePlanning.Result plan=NativePlanning.calculate(rows,calendarToday());
         LinearLayout planning=card(p,surface);label(planning,"Planejamento financeiro",17,fg,true,8);
@@ -214,6 +215,22 @@ final class NativeUi {
         control(recent,"Ver todos os lançamentos",()->navigate(1),false);
         if(walletData!=null){LinearLayout balances=card(p,surface);label(balances,"Saldos por carteira",17,fg,true,8);renderBalances(balances);control(balances,"Ver carteiras",()->navigate(2),false);}
         label(p,"Totais confirmados pelo servidor; operações na fila ainda não entram nos valores.",12,muted,false,0);
+    }
+    private void paymentCenter(LinearLayout p){
+        NativeFinance.Payments m=NativeFinance.payments(rows);
+        LinearLayout c=card(p,surface);
+        label(c,"Central de pagamentos",17,fg,true,5);
+        label(c,monthLabel()+" • despesas por vencimento",13,muted,false,12);
+        label(c,"Já pago • "+m.paid.size()+" lançamento(s)",14,fg,false,3);
+        label(c,money(m.paidAmount),22,green,true,10);
+        label(c,"Falta pagar • "+m.pending.size()+" lançamento(s)",14,fg,false,3);
+        label(c,money(m.pendingAmount),22,red,true,10);
+        if(m.total.signum()>0)bar(c,"Quitado por valor: "+m.percent()+"%",m.paidAmount,m.total,green);
+        else label(c,"Sem compromissos a liquidar no mês.",14,muted,false,8);
+        label(c,"Total de compromissos: "+money(m.total),13,fg,false,8);
+        control(c,"Ver contas pagas ("+m.paid.size()+")",()->{query="";filter=5;navigate(1);},false);
+        control(c,"Ver contas pendentes ("+m.pending.size()+")",()->{query="";filter=6;navigate(1);},false);
+        label(c,"Vencimentos do mês sincronizado, não datas efetivas de pagamento. Operações na fila não entram nos totais.",12,muted,false,4);
     }
     private void metric(LinearLayout parent,String name,BigDecimal value,int tint,boolean first){
         LinearLayout c=column();c.setBackground(shape(surface,16,true));pad(c,12);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(first)lp.rightMargin=dp(8);parent.addView(c,lp);label(c,name,12,muted,false,6);label(c,money(value),18,tint,true,0);

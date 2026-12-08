@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../frontend/js/payments-model.js',import.meta.url),'utf8');
+const {paymentSummary}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const e=(type,status,amount,title='A')=>({type,status,amount,title,due_date:'2026-12-01'});
+let m=paymentSummary([e('income','paid',1000),e('income','pending',50),e('expense','paid','300.20'),e('expense','pending','100.30'),e('transfer','paid',200)]);
+assert.equal(m.paidCents,30020);assert.equal(m.pendingCents,10030);assert.equal(m.totalCents,40050);assert.equal(m.percent,75);assert.equal(m.paid.length,1);assert.equal(m.pending.length,1);
+assert.equal(paymentSummary([]).percent,null);
+assert.equal(paymentSummary([e('expense','paid',0)]).percent,null);
+assert.equal(paymentSummary([e('expense','paid',0.1),e('expense','paid',0.2)]).paidCents,30);
+assert.equal(paymentSummary([e('expense','paid',10)]).percent,100);
+assert.equal(paymentSummary([e('expense','pending',10)]).percent,0);
+assert.equal(paymentSummary([e('expense','pending',10,'Z'),e('expense','pending',20,'A')]).pending[0].title,'A');
+console.log('PASS: monthly payment summary');

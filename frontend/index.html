@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Financeiro PRO 1.1.1</title>
+    <title>Financeiro PRO 1.1.2</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/components.css">
     <link rel="stylesheet" href="css/auth.css">
@@ -54,7 +54,7 @@
         <aside class="sidebar">
             <div class="brand">
                 <h2>Financeiro PRO</h2>
-                <p class="phase30-version">v1.1.1</p>
+                <p class="phase30-version">v1.1.2</p>
                 <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="main-menu" aria-expanded="false">☰ Menu</button>
                 <p id="user-name" class="user-name"></p>
                 <span id="user-role-badge" class="badge badge-paid" style="display: inline-block; margin-top: 6px; font-size: 11px;"></span>
@@ -101,9 +101,24 @@
                         <h2 id="summary-total" data-amount-tone="neutral">R$ 0,00</h2>
                         <div class="balance-context">Acumulado (meses anteriores)<strong id="summary-previous" data-amount-tone="neutral">R$ 0,00</strong></div>
                     </div>
-                    <div class="summary-card income-card"><h4>Receitas (Neste Mês)</h4><h2 id="summary-income">R$ 0,00</h2></div>
-                    <div class="summary-card expense-card"><h4>Despesas (Neste Mês)</h4><h2 id="summary-expense">R$ 0,00</h2></div>
+                    <div class="summary-card income-card"><h4>Receitas recebidas</h4><h2 id="summary-income">R$ 0,00</h2></div>
+                    <div class="summary-card expense-card"><h4>Despesas pagas</h4><h2 id="summary-expense">R$ 0,00</h2></div>
                 </div>
+
+                <section class="card payments-panel" id="payments-panel" aria-labelledby="payments-heading" hidden>
+                    <h3 id="payments-heading">Central de pagamentos</h3>
+                    <p class="payments-context" id="payments-context"></p>
+                    <div class="payments-metrics">
+                        <div><span>Já pago</span><strong id="payments-paid" class="payments-positive">—</strong><small id="payments-paid-count"></small></div>
+                        <div><span>Falta pagar</span><strong id="payments-pending" class="payments-negative">—</strong><small id="payments-pending-count"></small></div>
+                    </div>
+                    <div class="payments-progress-heading"><span>Quitado por valor</span><strong id="payments-percent">—</strong></div>
+                    <progress id="payments-progress" max="100" value="0" aria-label="Percentual do valor quitado"></progress>
+                    <p id="payments-total" class="payments-context"></p>
+                    <details id="payments-paid-details"><summary id="payments-paid-summary">Ver contas pagas</summary><ul class="payments-list" id="payments-paid-list"></ul></details>
+                    <details id="payments-pending-details"><summary id="payments-pending-summary">Ver contas pendentes</summary><ul class="payments-list" id="payments-pending-list"></ul></details>
+                    <p class="payments-context">Lançamentos do mês pelo vencimento; não representa a data efetiva do pagamento.</p>
+                </section>
 
                 <div id="phase18-panel" hidden>
                     <div class="card phase18-panel">

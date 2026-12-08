@@ -479,3 +479,23 @@ button.receipt-link{background:transparent;border:1px solid var(--border);border
 .login-enter{animation:login-panel-in .28s ease-out both}
 @keyframes login-panel-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.login-mark svg,.login-bar,.login-spinner,.login-enter{animation:none!important}}
+
+/* Fase 3: central mensal, sem redefinir os cartões existentes. */
+.payments-panel{margin-bottom:20px}
+.payments-panel h3{margin-bottom:4px}
+.payments-context{color:var(--muted);font-size:13px;line-height:1.5;margin:6px 0 12px}
+.payments-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:16px 0}
+.payments-metrics>div{min-width:0;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:12px}
+.payments-metrics span,.payments-metrics small,.payments-list small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
+.payments-metrics strong{display:block;font-size:clamp(20px,3vw,26px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:5px 0}
+.payments-positive{color:var(--success)}.payments-negative{color:var(--danger)}
+.payments-progress-heading{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;margin-bottom:8px}
+.payments-panel progress{display:block;width:100%;height:10px;border:0;border-radius:8px;overflow:hidden;background:var(--border);accent-color:var(--success)}
+.payments-panel progress::-webkit-progress-bar{background:var(--border)}.payments-panel progress::-webkit-progress-value{background:var(--success)}.payments-panel progress::-moz-progress-bar{background:var(--success)}
+.payments-panel details{border-top:1px solid var(--border);margin-top:4px}
+.payments-panel summary{min-height:44px;padding:12px 0;cursor:pointer;font-size:14px;font-weight:600;color:var(--text)}
+.payments-panel summary:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+.payments-list{list-style:none;margin:0;padding:0}
+.payments-list li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}
+.payments-list li>div{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.payments-list li>span{font-weight:600;max-width:100%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

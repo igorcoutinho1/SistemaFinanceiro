@@ -13,8 +13,8 @@ android {
         def publicKey = (webConfig =~ /const supabaseKey\s*=\s*['"](sb_publishable_[A-Za-z0-9_-]+)['"]/)
         if (!publicKey.find()) throw new GradleException('Chave publicável Supabase ausente ou inválida')
         buildConfigField 'String', 'SUPABASE_PUBLIC_KEY', '"' + publicKey.group(1) + '"'
-        versionCode 35
-        versionName '2.0.4'
+        versionCode 36
+        versionName '2.0.5'
     }
     def betaKey = System.getenv('FINANCEIRO_SIGNING_FILE')
     signingConfigs {

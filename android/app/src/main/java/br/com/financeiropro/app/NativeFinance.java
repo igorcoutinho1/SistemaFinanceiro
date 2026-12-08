@@ -32,11 +32,21 @@ final class NativeFinance {
         }
         return s;
     }
+    static final class Payments {
+        final List<Entry> paid,pending;
+        final BigDecimal paidAmount,pendingAmount,total;
+        Payments(List<Entry> rows){
+            paid=filter(rows,"",5);pending=filter(rows,"",6);
+            Summary s=summarize(rows);paidAmount=s.expense;pendingAmount=s.pendingExpense;total=paidAmount.add(pendingAmount);
+        }
+        int percent(){return total.signum()<=0?0:paidAmount.multiply(BigDecimal.valueOf(100)).divide(total,0,java.math.RoundingMode.HALF_UP).intValue();}
+    }
+    static Payments payments(List<Entry> rows){return new Payments(rows);}
     static String normalize(String value){return Normalizer.normalize(value,Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT);}
     static List<Entry> filter(List<Entry> rows,String query,int filter){
         String q=normalize(query.trim());List<Entry> result=new ArrayList<>();
         for(Entry e:rows){
-            if(filter==1&&!e.income()||filter==2&&!e.expense()||filter==3&&!e.paid()||filter==4&&!e.pending())continue;
+            if(filter==1&&!e.income()||filter==2&&!e.expense()||filter==3&&!e.paid()||filter==4&&!e.pending()||filter==5&&!(e.expense()&&e.paid())||filter==6&&!(e.expense()&&e.pending()))continue;
             if(q.isEmpty()||normalize(e.title+" "+e.category+" "+e.wallet+" "+e.date).contains(q))result.add(e);
         }
         return result;

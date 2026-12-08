@@ -16,6 +16,7 @@ import {setupPdfReports} from './pdf-reports.js';
 import {receiptExtension,syncResult} from './phase29-model.js';
 import { canDelete } from './family-analysis-model.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
+import { paymentSummary } from './payments-model.js';
 /* FASE 14 */
 
 const ui = {
@@ -123,6 +124,7 @@ function resetFamilyContext() {
     currentGroupId = null;
     currentUserRole = 'member';
     currentMonthTransactions = [];
+    clearPayments();
     groupBudgets = [];
     pendingTransactionIdToPay = null;
     ui.receiptModal.style.display = 'none';
@@ -179,7 +181,7 @@ menuItems.forEach(item => {
 const now = new Date();
 ui.filterMonth.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 document.getElementById('trx-date').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-ui.filterMonth.addEventListener('change', () => { if (currentGroupId) loadTransactions(); });
+ui.filterMonth.addEventListener('change', () => { clearPayments(); if (currentGroupId) loadTransactions(); });
 
 document.querySelectorAll('.status-filter-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -652,6 +654,50 @@ function renderCategoryCharts(categoryTotals) {
     }).join('');
 }
 
+function clearPayments() {
+    const panel=document.getElementById('payments-panel');
+    panel.hidden=true;
+    for(const status of ['paid','pending']){
+        document.getElementById('payments-'+status+'-details').open=false;
+        document.getElementById('payments-'+status+'-list').replaceChildren();
+        document.getElementById('payments-'+status).textContent='—';
+        document.getElementById('payments-'+status+'-count').textContent='';
+    }
+    document.getElementById('payments-percent').textContent='—';
+    document.getElementById('payments-progress').value=0;
+    document.getElementById('payments-total').textContent='';
+    document.getElementById('payments-context').textContent='';
+}
+function renderPayments(rows,month) {
+    const m=paymentSummary(rows);
+    const put=(id,value)=>{document.getElementById(id).textContent=value;};
+    const monthDate=new Date(month+'-01T12:00:00');
+    put('payments-context',monthDate.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+' • despesas por vencimento');
+    for(const status of ['paid','pending']){
+        const items=m[status];
+        put('payments-'+status,formatBRL(m[status+'Cents']/100));
+        put('payments-'+status+'-count',items.length+' lançamento(s)');
+        put('payments-'+status+'-summary',(status==='paid'?'Ver contas pagas':'Ver contas pendentes')+' ('+items.length+')');
+        const list=document.getElementById('payments-'+status+'-list');
+        const fragment=document.createDocumentFragment();
+        for(const t of items){
+            const li=document.createElement('li');
+            const info=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small'),value=document.createElement('span');
+            title.textContent=t.title||'Lançamento';
+            const due=String(t.due_date||'');
+            const date=/^\d{4}-\d{2}-\d{2}$/.test(due)?due.split('-').reverse().join('/'):due;
+            meta.textContent='Vencimento: '+date+' · '+(t.wallet_name||'Conta Principal');
+            value.textContent=formatBRL(Number(t.amount));
+            info.append(title,meta);li.append(info,value);fragment.append(li);
+        }
+        if(!items.length){const li=document.createElement('li');li.textContent=status==='paid'?'Nenhuma despesa paga neste mês.':'Nenhuma despesa pendente neste mês.';fragment.append(li);}
+        list.replaceChildren(fragment);
+    }
+    put('payments-percent',m.percent===null?'Sem compromissos':m.percent+'%');
+    const progress=document.getElementById('payments-progress');progress.value=m.percent??0;progress.hidden=m.percent===null;
+    put('payments-total',m.totalCents===0?'Nenhum valor a liquidar no mês.':formatBRL(m.paidCents/100)+' pagos de '+formatBRL(m.totalCents/100));
+    document.getElementById('payments-panel').hidden=false;
+}
 function renderTransactionsList() {
     const isAdmin = currentUserRole === 'admin';
     const filtered = currentMonthTransactions.filter(t => {
@@ -852,6 +898,7 @@ async function loadTransactionsInternal(group,user,month,automate) {
     ui.summaryExpense.textContent = formatBRL(totalExpense);
     setAmountTone(ui.summaryPrevious,previousBalance);setAmountTone(ui.summaryTotal,finalTotalBalance);
     setAmountTone(ui.summaryIncome,totalIncome);setAmountTone(ui.summaryExpense,-totalExpense);
+    renderPayments(data,month);
     await planning.refresh(group,range.before,walletTotals.Caixinhas||0);
 }
 
