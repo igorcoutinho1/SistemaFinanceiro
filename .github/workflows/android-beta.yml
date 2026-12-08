@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   web:
-    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
+    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -34,7 +34,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   build:
-    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
+    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
     name: Android - testes e APK
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
@@ -262,7 +262,7 @@ jobs:
           retention-days: 7
   publish:
     name: Publicar Android homologado e avancar indice oficial
-    if: ${{ github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android)) }}
+    if: ${{ github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
