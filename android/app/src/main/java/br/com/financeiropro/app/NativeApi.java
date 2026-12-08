@@ -315,7 +315,7 @@ final class NativeApi {
     private JSONObject receiptRow(JSONObject state,String id) throws Exception {
         if(id==null||id.isEmpty()||id.length()>128||!id.matches("[a-zA-Z0-9_-]+"))throw new IllegalArgumentException("Identificador de lançamento inválido.");
         String group=state.getString("group");
-        JSONArray rows=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,created_by,status,card_reference_date,receipt_url,edit_revision&financial_group_id=eq."+group+"&id=eq."+id+"&limit=2",state.getString("access"),null));
+        JSONArray rows=new JSONArray(request("/rest/v1/transactions?select=id,financial_group_id,created_by,type,status,amount,card_id,card_reference_date,receipt_url,edit_revision&financial_group_id=eq."+group+"&id=eq."+id+"&limit=2",state.getString("access"),null));
         if(rows.length()!=1)throw new IllegalArgumentException("Lançamento não encontrado ou indisponível.");
         JSONObject row=rows.getJSONObject(0);if(!NativeIdentity.sameId(group,row.optString("financial_group_id"))||!id.equals(row.getString("id")))throw new MembershipFailure();
         return row;
@@ -348,6 +348,29 @@ final class NativeApi {
         new JSONArray("["+reply+"]").getLong(0);
         recheckMember(state);
         if(!path.equals(NativeReceiptPolicy.path(receiptRow(state,id).optString("receipt_url"),HOST)))throw new IllegalArgumentException("Alteração não confirmada. Atualize antes de repetir.");
+        state.remove("history");state.remove("calendar");state.remove("invoices");store.writeWithoutAlerts(state);
+    }
+    void payExpense(JSONObject state,NativeStore store,String id,long revision,String mime,byte[] bytes,java.math.BigDecimal amount,boolean changed) throws Exception {
+        JSONObject member=checkedMember(state,store),row=receiptRow(state,id);
+        java.math.BigDecimal actual=NativeWalletPolicy.amount(amount.toPlainString());
+        if(row.getLong("edit_revision")!=revision||!"expense".equals(row.optString("type"))||!"pending".equals(row.optString("status"))||!row.isNull("card_reference_date")||!row.isNull("card_id"))throw new IllegalArgumentException("Lançamento alterado ou indisponível. Atualize a consulta.");
+        if(changed!=(actual.compareTo(new java.math.BigDecimal(row.getString("amount")))!=0))throw new IllegalArgumentException("Valor previsto alterado. Atualize a consulta.");
+        if(changed&&!("admin".equals(member.optString("role"))||("member".equals(member.optString("role"))&&state.getString("user").equals(row.optString("created_by")))))throw new IllegalArgumentException("Somente administrador ou autor pode corrigir o valor.");
+        String token=state.getString("access"),group=state.getString("group");
+        if(changed){
+            String ready;
+            try{ready=request("/rest/v1/rpc/phase41_payment_ready",token,new JSONObject().put("p_group",group));}
+            catch(HttpFailure ex){if(ex.status==404)throw new IllegalArgumentException("Ajuste de valor indisponível. Confirme a migração 041 com o administrador.");throw ex;}
+            if(!"true".equals(ready.trim()))throw new IllegalArgumentException("Ajuste de valor indisponível.");
+        }
+        String path="phase29-"+UUID.randomUUID()+"."+NativeInvoicePolicy.extension(mime,bytes);
+        uploadReceipt(path,mime,bytes,token);
+        JSONObject args=new JSONObject().put("p_group",group).put("p_id",id).put("p_revision",revision).put("p_path",path);
+        if(changed)args.put("p_amount",actual.toPlainString());
+        String reply=request("/rest/v1/rpc/"+(changed?"phase41_pay_expense":"phase29_pay_expense"),token,args);
+        new JSONArray("["+reply+"]").getLong(0);
+        recheckMember(state);JSONObject paid=receiptRow(state,id);
+        if(!"paid".equals(paid.optString("status"))||actual.compareTo(new java.math.BigDecimal(paid.getString("amount")))!=0||!path.equals(NativeReceiptPolicy.path(paid.optString("receipt_url"),HOST)))throw new IllegalArgumentException("Pagamento não confirmado. Atualize antes de repetir.");
         state.remove("history");state.remove("calendar");state.remove("invoices");store.writeWithoutAlerts(state);
     }
     NativeReport report(JSONObject state,NativeStore store,NativeReport.Criteria criteria) throws Exception {
@@ -725,7 +748,7 @@ final class NativeApi {
     private void uploadReceipt(String path,String mime,byte[] bytes,String token) throws Exception {
         checkCancelled();
         String ext=NativeInvoicePolicy.extension(mime,bytes);
-        if(!path.matches("phase(15|16)-[0-9a-f-]{36}\\."+ext))throw new java.io.IOException("Invalid receipt path");
+        if(!path.matches("phase(15|16|29)-[0-9a-f-]{36}\\."+ext))throw new java.io.IOException("Invalid receipt path");
         HttpsURLConnection c=(HttpsURLConnection)new URL(HOST+"/storage/v1/object/receipts/"+path).openConnection();
         try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("apikey",BuildConfig.SUPABASE_PUBLIC_KEY);c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type",mime);c.setRequestProperty("x-upsert","false");c.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}int code=c.getResponseCode();

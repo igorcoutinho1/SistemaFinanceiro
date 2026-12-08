@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## Web 2.0.1 / Android 2.1.0 (40) — candidata
+
+- Pagamento individual com valor real informado e comprovante, sem alterar recorrências futuras.
+- Migração 041 incremental, compatível com clientes antigos; publicação estável depende do aceite.
+
 ## Web 2.0.0 / Android 2.1.0-beta — Fase 6 (candidata de transição)
 
 - Consolidação do produto após aceite dos 11 testes da Fase 5.

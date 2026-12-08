@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Financeiro PRO 2.0.0</title>
+    <title>Financeiro PRO 2.0.1</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/components.css">
     <link rel="stylesheet" href="css/auth.css">
@@ -54,7 +54,7 @@
         <aside class="sidebar">
             <div class="brand">
                 <h2>Financeiro PRO</h2>
-                <p class="phase30-version">v2.0.0</p>
+                <p class="phase30-version">v2.0.1</p>
                 <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="main-menu" aria-expanded="false">☰ Menu</button>
                 <p id="user-name" class="user-name"></p>
                 <span id="user-role-badge" class="badge badge-paid" style="display: inline-block; margin-top: 6px; font-size: 11px;"></span>
@@ -591,14 +591,17 @@
 
     <div id="receipt-modal" class="modal-overlay" style="display: none;">
         <div class="modal-box animate-fade-in">
-            <h3>🔒 Anexar Comprovante</h3>
-            <p>Para considerar esta despesa como liquidada, é necessário anexar o comprovante de pagamento (Imagem ou PDF).</p>
+            <h3>Registrar pagamento</h3>
+            <p id="receipt-expected" class="report-muted"></p>
+            <div class="input-group"><label for="receipt-amount">Valor efetivamente pago (R$)</label><input id="receipt-amount" type="text" inputmode="decimal" maxlength="13" autocomplete="off" required aria-describedby="receipt-amount-note"></div>
+            <p id="receipt-amount-note" class="report-muted" aria-live="polite"></p>
+            <p>Anexe o comprovante (imagem ou PDF). O valor informado será aplicado somente a este lançamento; as próximas recorrências não serão alteradas.</p>
             <input type="file" id="receipt-file" accept="image/jpeg,image/png,image/webp,application/pdf" style="margin: 15px 0; border: 1px dashed var(--primary); background: var(--bg);">
             <div style="display: flex; gap: 10px;">
                 <button id="btn-cancel-receipt" class="btn danger outline">Cancelar</button>
                 <button id="btn-confirm-receipt" class="btn primary">Anexar e Pagar</button>
             </div>
-            <p id="receipt-msg" class="msg"></p>
+            <p id="receipt-msg" class="msg" role="alert"></p>
         </div>
     </div>
 

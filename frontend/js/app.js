@@ -14,6 +14,7 @@ import { setupCalendar } from './calendar.js';
 import { setupFamilyAnalysis } from './family-analysis.js';
 import {setupPdfReports} from './pdf-reports.js';
 import {receiptExtension,syncResult} from './phase29-model.js';
+import {paymentAmount,mayAdjustPayment} from './payment-real-model.js';
 import { canDelete } from './family-analysis-model.js';
 import { amountTone, setAmountTone, formatBRL, signedBRL } from './presentation.js';
 import { paymentSummary } from './payments-model.js';
@@ -51,6 +52,8 @@ let currentUserId = null;
 let currentUserRole = 'member';
 let userMetadata = {};
 let pendingTransactionIdToPay = null;
+let pendingPayment = null;
+const receiptAmount=document.getElementById('receipt-amount'),receiptExpected=document.getElementById('receipt-expected'),receiptAmountNote=document.getElementById('receipt-amount-note');
 let receiptBusy=false;
 let currentMonthTransactions = [];
 let groupBudgets = [];
@@ -126,7 +129,7 @@ function resetFamilyContext() {
     currentMonthTransactions = [];
     clearPayments();
     groupBudgets = [];
-    pendingTransactionIdToPay = null;
+    pendingTransactionIdToPay = null;pendingPayment=null;receiptAmount.value='';receiptExpected.textContent='';receiptAmountNote.textContent='';
     ui.receiptModal.style.display = 'none';
     ui.receiptFile.value = '';
     ui.inviteCodeBox.style.display = 'none';
@@ -1001,7 +1004,12 @@ ui.btnCancelReceipt.addEventListener('click', () => {
     if(receiptBusy)return;
     ui.receiptModal.style.display = 'none';
     ui.receiptFile.value = '';
-    pendingTransactionIdToPay = null;
+    pendingTransactionIdToPay = null;pendingPayment=null;receiptAmount.value='';receiptExpected.textContent='';receiptAmountNote.textContent='';
+});
+receiptAmount.addEventListener('input',()=>{
+    if(!pendingPayment)return;
+    try{const diff=paymentAmount(receiptAmount.value).cents-pendingPayment.cents;receiptAmountNote.textContent=diff===0?'Igual ao valor previsto.':'Diferença: '+(diff>0?'+':'')+formatBRL(diff/100);}
+    catch(e){receiptAmountNote.textContent=e.message;}
 });
 
 ui.btnConfirmReceipt.addEventListener('click', async () => {
@@ -1010,18 +1018,24 @@ ui.btnConfirmReceipt.addEventListener('click', async () => {
     const group=currentGroupId,user=currentUserId,id=pendingTransactionIdToPay;
     const t=currentMonthTransactions.find(x=>String(x.id)===id);
     if(!ext){ui.receiptMsg.textContent='Anexe PDF, JPG, PNG ou WEBP de até 10 MB.';return;}
-    if(!group||!user||!t||t.status!=='pending'||t.card_reference_date||t.edit_revision==null){ui.receiptMsg.textContent='Lançamento desatualizado. Abra novamente.';return;}
+    if(!group||!user||!t||!pendingPayment||pendingPayment.group!==group||pendingPayment.user!==user||pendingPayment.id!==id||t.status!=='pending'||t.card_reference_date||t.card_id||t.edit_revision!==pendingPayment.revision){ui.receiptMsg.textContent='Lançamento desatualizado. Abra novamente.';return;}
+    let actual;try{actual=paymentAmount(receiptAmount.value);}catch(e){ui.receiptMsg.textContent=e.message;return;}
+    const changed=actual.cents!==pendingPayment.cents;
+    if(changed&&!mayAdjustPayment(currentUserRole,user,t)){ui.receiptMsg.textContent='Somente administrador ou autor pode corrigir o valor.';return;}
     const valid=()=>group===currentGroupId&&user===currentUserId&&id===pendingTransactionIdToPay;
     receiptBusy=true;ui.btnConfirmReceipt.disabled=true;ui.btnCancelReceipt.disabled=true;ui.receiptMsg.textContent='Enviando comprovante…';
     try{
+        if(changed){const {data:ready,error}=await supabase.rpc('phase41_payment_ready',{p_group:group});if(error||ready!==true)throw Error('Ajuste de valor ainda indisponível. Confirme a instalação da migração 041 com o administrador. Nenhum pagamento foi registrado.');}
+        if(!valid())return;
         const path='phase29-'+crypto.randomUUID()+'.'+ext;
         const {error:up}=await supabase.storage.from('receipts').upload(path,file,{contentType:file.type,upsert:false,cacheControl:'0'});
         if(up)throw up;
         if(!valid())return;
-        const {error}=await supabase.rpc('phase29_pay_expense',{p_group:group,p_id:id,p_revision:t.edit_revision,p_path:path});
+        const args={p_group:group,p_id:id,p_revision:pendingPayment.revision,p_path:path};
+        const {error}=await supabase.rpc(changed?'phase41_pay_expense':'phase29_pay_expense',changed?{...args,p_amount:actual.decimal}:args);
         if(error)throw error;
         if(!valid())return;
-        ui.receiptModal.style.display='none';ui.receiptFile.value='';ui.receiptMsg.textContent='';pendingTransactionIdToPay=null;
+        ui.receiptModal.style.display='none';ui.receiptFile.value='';ui.receiptMsg.textContent='';pendingTransactionIdToPay=null;pendingPayment=null;receiptAmount.value='';receiptExpected.textContent='';receiptAmountNote.textContent='';
         await loadTransactions({automate:false,strict:true});
     }catch(e){if(valid()){ui.receiptMsg.style.color='var(--danger)';ui.receiptMsg.textContent='Não foi possível registrar pagamento: '+(e.message||e);}else if(group===currentGroupId&&user===currentUserId){alert('Pagamento registrado; não foi possível atualizar a tela. Consulte o lançamento antes de repetir.');}}
     finally{receiptBusy=false;ui.btnConfirmReceipt.disabled=false;ui.btnCancelReceipt.disabled=false;familySync.schedule();}
@@ -1047,8 +1061,14 @@ ui.transactionsList.addEventListener('click', async (e) => {
         const type = btn.getAttribute('data-type');
         if (currentStatus === 'pending') {
             if (type === 'expense') {
-                pendingTransactionIdToPay = id;
-                ui.receiptModal.style.display = 'flex';
+                const t=currentMonthTransactions.find(x=>String(x.id)===id);
+                if(!t||t.status!=='pending'||t.card_reference_date||t.card_id||t.edit_revision==null)return alert('Lançamento desatualizado. Atualize os dados.');
+                let expected;try{expected=paymentAmount(String(t.amount));}catch(e){return alert(e.message);}
+                pendingTransactionIdToPay = id;pendingPayment={id,group:currentGroupId,user:currentUserId,revision:t.edit_revision,cents:expected.cents};
+                receiptExpected.textContent='Valor previsto: '+formatBRL(expected.cents/100);
+                receiptAmount.value=expected.decimal.replace('.',',');receiptAmount.readOnly=!mayAdjustPayment(currentUserRole,currentUserId,t);
+                receiptAmountNote.textContent=receiptAmount.readOnly?'Somente administrador ou autor pode corrigir o valor.':'Igual ao valor previsto.';
+                ui.receiptFile.value='';ui.receiptModal.style.display = 'flex';
                 ui.receiptMsg.textContent = '';
                 return;
             } else if (!confirm('Confirma o recebimento deste valor? O seu saldo será atualizado.')) return;

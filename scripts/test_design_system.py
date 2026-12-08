@@ -32,7 +32,7 @@ assert all(i in p.labels for i in ['login-email','login-password','reg-name','re
 assert '[hidden]{display:none!important}' in style
 assert '@import url("./tokens.css")' in style
 assert 'css/components.css' in html
-assert (root/'VERSION').read_text().strip()=='2.0.0'
+assert (root/'VERSION').read_text().strip()=='2.0.1'
 print('PASS: contrast, navigation, IDs, labels, tokens and candidate version')
 
 assert contrast('#64748b','#ffffff')>=3

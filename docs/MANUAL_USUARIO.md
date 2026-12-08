@@ -15,3 +15,6 @@ Web precisa de internet. Android permite consultar a última cópia válida e op
 Mais > Notificações e atualizações: habilite avisos de versão, permissão Android e download automático via Wi-Fi não tarifado se desejar. A consulta periódica é programada a cada 30 min, mas pode atrasar pelo Android. A instalação exige confirmação. Consulte o diagnóstico se necessário. Web atualiza pelo Vercel; reabra a página e confira /version.json.
 ## Segurança
 Nunca compartilhe senha, convite ativo, backup ou comprovante. Use contas individuais, bloqueio de tela e logout em dispositivos não confiáveis. Admin deve revogar membros que não precisam de acesso. Em caso de erro, preserve dados e fila; procure o mantenedor antes de limpar armazenamento.
+
+## Pagamento com valor real (candidata 6.1)
+Ao registrar pagamento de despesa pendente, informe o valor do comprovante e anexe o arquivo. Admin/autor podem corrigir o valor. A baixa altera somente a ocorrência atual; a previsão da recorrência continua. Para contas variáveis, não use baixa automática. Recurso exige migração 041 e conexão; faturas seguem fluxo separado.

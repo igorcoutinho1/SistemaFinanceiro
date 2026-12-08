@@ -275,7 +275,7 @@ public final class MainActivity extends Activity {
     private void showDashboard(String message){
         if(relockRequired||!unlocked||(!foreground&&NativeAccessPolicy.relock(pausedAt,android.os.SystemClock.elapsedRealtime(),lockDelay(this),screenOff))){lockSession();return;}
         if(dashboard==null){
-            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring,this::exportReport,this::markInbox,this::receiptOperation,this::adminOperation);
+            dashboard=new NativeUi(this,this::sync,this::confirmLogout,()->updater.check(true),this::saveDraft,this::saveMutation,this::discardMutation,this::saveWallet,this::saveCard,this::saveInvoice,this::saveGoal,this::saveBudget,this::saveReminderPreferences,this::saveRecurring,this::exportReport,this::markInbox,this::receiptOperation,this::expensePayment,this::adminOperation);
             action=null;logout=null;email=null;password=null;passwordToggle=null;authProgress=null;status=null;
         }
         if(!deviceSecure()){dashboard.hideData("Bloqueio de tela removido. Encerre a sessão e configure um PIN.");return;}
@@ -313,6 +313,17 @@ public final class MainActivity extends Activity {
             }
             api.changeReceipt(next,store,id,revision,mime,bytes);return null;
         },result,!view);
+    }
+    private void expensePayment(String id,long revision,android.net.Uri uri,java.math.BigDecimal amount,boolean changed,java.util.function.Consumer<String> result){
+        privateOperation(next->{
+            if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("Selecione um arquivo.");
+            String mime=getContentResolver().getType(uri);
+            byte[] bytes;try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                if(in==null)throw new IllegalArgumentException("Arquivo indisponível.");
+                byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>10*1024*1024)throw new IllegalArgumentException("Comprovante de até 10 MB.");out.write(buf,0,n);}bytes=out.toByteArray();
+            }
+            api.payExpense(next,store,id,revision,mime,bytes,amount,changed);return null;
+        },result,true);
     }
     interface PrivateOperation {java.io.File run(JSONObject next)throws Exception;}
     private void privateOperation(PrivateOperation operation,java.util.function.Consumer<String> result,boolean refresh){

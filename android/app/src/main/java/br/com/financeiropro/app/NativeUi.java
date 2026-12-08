@@ -47,7 +47,8 @@ final class NativeUi {
     private final ReportExporter reportExporter;
     interface InboxReader {void read(String id,int page,java.util.function.Consumer<String> result);}
     interface ReceiptOperator {void run(String id,long revision,android.net.Uri uri,boolean view,java.util.function.Consumer<String> result);}
-    private final InboxReader inboxReader;private final ReceiptOperator receiptOperator;
+    interface ExpensePayment {void run(String id,long revision,android.net.Uri uri,BigDecimal amount,boolean changed,java.util.function.Consumer<String> result);}
+    private final InboxReader inboxReader;private final ReceiptOperator receiptOperator;private final ExpensePayment expensePayment;
     private final BudgetSaver adminSaver;
     private boolean adminOpen=false,adminVisible=false;private int adminPage=0,memberPage=0;private String adminTable="all",adminOperation="all";
     private boolean inboxOpen=false;private int inboxPage=0;
@@ -77,7 +78,7 @@ final class NativeUi {
     private String query="",key="",message="",month="",member="",accountEmail="",familyCode="",accountRole="";
     private long validated;
     private List<NativeFinance.Entry> rows=new ArrayList<>();
-    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver,BudgetSaver recurringSaver,ReportExporter reportExporter,InboxReader inboxReader,ReceiptOperator receiptOperator,BudgetSaver adminSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;this.recurringSaver=recurringSaver;this.reportExporter=reportExporter;this.inboxReader=inboxReader;this.receiptOperator=receiptOperator;this.adminSaver=adminSaver;buildShell();}
+    NativeUi(Activity activity,Runnable sync,Runnable logout,Runnable checkUpdates,DraftSaver saver,MutationSaver mutationSaver,MutationDiscarder discarder,WalletSaver walletSaver,CardSaver cardSaver,InvoiceSaver invoiceSaver,GoalSaver goalSaver,BudgetSaver budgetSaver,BudgetSaver reminderSaver,BudgetSaver recurringSaver,ReportExporter reportExporter,InboxReader inboxReader,ReceiptOperator receiptOperator,ExpensePayment expensePayment,BudgetSaver adminSaver){this.a=activity;this.sync=sync;this.logout=logout;this.checkUpdates=checkUpdates;this.saver=saver;this.mutationSaver=mutationSaver;this.discarder=discarder;this.walletSaver=walletSaver;this.cardSaver=cardSaver;this.invoiceSaver=invoiceSaver;this.goalSaver=goalSaver;this.budgetSaver=budgetSaver;this.reminderSaver=reminderSaver;this.recurringSaver=recurringSaver;this.reportExporter=reportExporter;this.inboxReader=inboxReader;this.receiptOperator=receiptOperator;this.expensePayment=expensePayment;this.adminSaver=adminSaver;buildShell();}
     static boolean isDark(Context c){
         int mode=c.getSharedPreferences("native_appearance",Context.MODE_PRIVATE).getInt("theme",0);
         return mode==2||(mode==0&&(c.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
@@ -255,6 +256,7 @@ final class NativeUi {
             .setPositiveButton("Fechar",null);
         if(edit)b.setNeutralButton("Editar",(d,w)->openEntry(row));
         if(delete)b.setNegativeButton("Excluir",(d,w)->confirmDelete(row));
+        if(!pending&&identity!=null&&row!=null&&e.expense()&&e.pending()&&row.has("card_reference_date")&&row.isNull("card_reference_date")&&row.has("card_id")&&row.isNull("card_id")&&!row.isNull("edit_revision"))b.setPositiveButton("Registrar pagamento",(d,w)->expensePaymentForm(row,e.amount));
         detail=b.create();detail.show();
     }
     private void confirmDelete(JSONObject row){
@@ -958,6 +960,28 @@ final class NativeUi {
             new AlertDialog.Builder(a,dialogTheme()).setTitle("Abrir comprovante privado?").setMessage("O arquivo será baixado mediante autorização e aberto no visualizador escolhido. Esse aplicativo pode manter uma cópia.").setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(d,w)->receiptOperator.run(row.optString("id"),0,null,true,msg->{if(msg!=null)Toast.makeText(a,msg,Toast.LENGTH_LONG).show();})).show();
         },false);
         if(!row.isNull("edit_revision")&&NativeReceiptPolicy.canChange(accountRole,identity.optString("user"),row.optString("created_by",""),row.optString("status"),!row.isNull("card_reference_date")))control(c,has?"Substituir comprovante":"Anexar comprovante",()->receiptForm(row,has),false);
+    }
+    private void expensePaymentForm(JSONObject row,BigDecimal expected){
+        if(!available||busy||editing()||identity==null)return;
+        selectedReceipt=null;ScrollView view=new ScrollView(a);LinearLayout form=column();pad(form,16);view.addView(form);
+        label(form,row.optString("title"),16,fg,true,6);
+        label(form,"Valor previsto: "+money(expected),14,fg,false,6);
+        boolean adjust="admin".equals(accountRole)||("member".equals(accountRole)&&identity.optString("user").equals(row.optString("created_by"))&&!identity.optString("user").isEmpty());
+        EditText amount=entryField(form,"Valor efetivamente pago (R$)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,14);
+        amount.setText(expected.toPlainString().replace('.',','));amount.setEnabled(adjust);
+        label(form,adjust?"O ajuste afeta somente este lançamento. As próximas recorrências não mudam.":"Somente administrador ou autor pode corrigir o valor.",13,muted,false,8);
+        receiptLabel=label(form,"Nenhum comprovante selecionado",13,muted,false,6);
+        control(form,"Selecionar comprovante",()->{try{android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);intent.setType("*/*");intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/jpeg","image/png","image/webp"});a.startActivityForResult(intent,81);}catch(Exception ex){if(receiptLabel!=null)receiptLabel.setText("Seletor indisponível.");}},false);
+        TextView error=label(form,"",13,red,true,5);
+        entryDialog=new AlertDialog.Builder(a,dialogTheme()).setTitle("Registrar pagamento").setView(view).setNegativeButton("Cancelar",null).setPositiveButton("Confirmar baixa",null).create();
+        entryDialog.setOnDismissListener(d->{entryDialog=null;selectedReceipt=null;receiptLabel=null;});entryDialog.show();AlertDialog dialog=entryDialog;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(busy)return;if(selectedReceipt==null){error.setText("Selecione o comprovante.");return;}
+            BigDecimal actual;try{actual=NativeWalletPolicy.amount(amount.getText().toString());}catch(IllegalArgumentException ex){error.setText(ex.getMessage());return;}
+            boolean changed=actual.compareTo(expected)!=0;if(changed&&!adjust){error.setText("Valor não autorizado.");return;}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);dialog.setCancelable(false);
+            expensePayment.run(row.optString("id"),row.optLong("edit_revision",-1),selectedReceipt,actual,changed,msg->{if(!dialog.isShowing())return;dialog.dismiss();Toast.makeText(a,msg==null?"Pagamento confirmado.":msg,Toast.LENGTH_LONG).show();});
+        });
     }
     private void receiptForm(JSONObject row,boolean replacing){
         if(!available||busy||editing())return;
