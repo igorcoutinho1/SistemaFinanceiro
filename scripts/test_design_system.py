@@ -45,3 +45,15 @@ assert 'autocomplete="current-password"' in html and 'autocomplete="new-password
 print('PASS: phase 2 authentication structure and field contrast')
 
 assert all(x in p.ids for x in ['payments-panel','payments-paid','payments-pending','payments-progress','payments-paid-list','payments-pending-list'])
+
+import json
+vercel=json.loads((root/'frontend/vercel.json').read_text())
+web_version=json.loads((root/'frontend/version.json').read_text())['version']
+assert web_version==(root/'VERSION').read_text().strip()
+assert f'<title>Financeiro PRO {web_version}</title>' in html
+assert vercel['git']['deploymentEnabled']['feature/financeiro-unificado'] is True
+assert vercel['git']['deploymentEnabled']['**'] is False
+assert 'VERCEL_GIT_PREVIOUS_SHA' in vercel['ignoreCommand']
+assert any(x['source']=='/version.json' and any(h['key']=='Cache-Control' and 'no-store' in h['value'] for h in x['headers']) for x in vercel['headers'])
+assert 'node --input-type=module --check' in vercel['buildCommand']
+print('PASS: Vercel deployment settings and version consistency')

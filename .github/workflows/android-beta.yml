@@ -11,8 +11,12 @@ concurrency:
 jobs:
   web:
     runs-on: ubuntu-latest
+    outputs:
+      android_required: ${{ steps.android-scope.outputs.required }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Verificar arquivos sensiveis
         run: python3 scripts/check_secrets.py
       - name: Validar Web
@@ -21,6 +25,24 @@ jobs:
           node --input-type=module --check < frontend/js/app.js
           node scripts/test_payments.mjs
           test "$(cat VERSION)" = "1.1.3"
+          python3 -c 'import json,pathlib; assert json.loads(pathlib.Path("frontend/version.json").read_text())["version"]==pathlib.Path("VERSION").read_text().strip()'
+      - name: Identificar se APK precisa ser compilado
+        id: android-scope
+        run: |
+          set -eu
+          code=$(awk '$1=="versionCode" {print $2}' android/app/build.gradle)
+          case "$code" in ''|*[!0-9]*) echo "::error::VersionCode invalido"; exit 1;; esac
+          tag="android-beta-$code"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            if ! git diff --quiet "$tag" HEAD -- android/ frontend/js/supabase.js; then
+              echo "::error::Codigo Android alterado sem incrementar versionCode publicado"
+              exit 1
+            fi
+            echo "required=false" >> "$GITHUB_OUTPUT"
+            echo "APK $tag ja publicado e fontes Android inalteradas; somente validacao web."
+          else
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Web candidata para homologacao
         uses: actions/upload-artifact@v4
         with:
@@ -29,6 +51,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   build:
+    needs: web
+    if: needs.web.outputs.android_required == 'true'
     name: Android - testes e APK
     outputs:
       signed: ${{ steps.signing.outputs.signed }}

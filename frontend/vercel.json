@@ -24,6 +24,77 @@
           "value": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://bwohtlstxxbbinfqbjjm.supabase.co; connect-src 'self' https://cdn.jsdelivr.net https://bwohtlstxxbbinfqbjjm.supabase.co wss://bwohtlstxxbbinfqbjjm.supabase.co; font-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         }
       ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/js/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/css/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0"
+        }
+      ]
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "feature/financeiro-unificado": true
+    }
+  },
+  "ignoreCommand": "if [ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git cat-file -e \"$VERCEL_GIT_PREVIOUS_SHA^{commit}\" 2>/dev/null && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- .; then exit 0; fi; exit 1",
+  "buildCommand": "set -e; for file in js/*.js; do node --input-type=module --check < \"$file\"; done; node --check sw.js; node -e 'const fs=require(\"fs\"); const v=JSON.parse(fs.readFileSync(\"version.json\",\"utf8\")).version; if(!/^\\d+\\.\\d+\\.\\d+$/.test(v)||!fs.readFileSync(\"index.html\",\"utf8\").includes(\"<title>Financeiro PRO \"+v+\"</title>\"))throw Error(\"Versao web inconsistente\"); console.log(\"Financeiro PRO Web \"+v+\" validado\");'"
 }
