@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   web:
-    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
+    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado no HEAD') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -34,7 +34,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   build:
-    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
+    if: ${{ !(github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado no HEAD') || (github.event_name == 'workflow_dispatch' && inputs.publish_android))) }}
     name: Android - testes e APK
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
@@ -262,7 +262,7 @@ jobs:
           retention-days: 7
   publish:
     name: Publicar Android homologado e avancar indice oficial
-    if: ${{ github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado') || (github.event_name == 'workflow_dispatch' && inputs.publish_android)) }}
+    if: ${{ github.ref == 'refs/heads/feature/financeiro-unificado' && ((github.event_name == 'push' && github.event.head_commit.message == 'Publicar Android 2.0.4 homologado no HEAD') || (github.event_name == 'workflow_dispatch' && inputs.publish_android)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -319,7 +319,15 @@ jobs:
             echo "::error::Release existente; verificar antes de prosseguir."
             exit 1
           fi
-          gh release create android-beta-35 update-dist/Financeiro-PRO-android-35.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "e3462a44db214cc407cc727941915d74851e70bd" --prerelease --latest=false --title "Financeiro PRO Android 2.0.4 Beta" --notes "APK homologado no dispositivo: abertura, login, dados preservados, sincronizacao e consulta sem HTTP 403. Artefato da execucao 47921194322, sem recompilacao."
+          gh api "repos/$GITHUB_REPOSITORY/compare/e3462a44db214cc407cc727941915d74851e70bd...$GITHUB_SHA" > /tmp/source-compare.json
+          python3 - <<'PY'
+          import json
+          c=json.load(open('/tmp/source-compare.json'))
+          assert c['status'] in ('ahead','identical')
+          assert c['merge_base_commit']['sha']=='e3462a44db214cc407cc727941915d74851e70bd'
+          assert all(f['filename'] in ('.github/workflows/android-beta.yml','docs/UNIFIED_UPDATE_CHANNEL.md') for f in c['files'])
+          PY
+          gh release create android-beta-35 update-dist/Financeiro-PRO-android-35.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Financeiro PRO Android 2.0.4 Beta" --notes "APK homologado no dispositivo: abertura, login, dados preservados, sincronizacao e consulta sem HTTP 403. Artefato da execucao 47921194322, sem recompilacao. Fonte homologada e3462a44db214cc407cc727941915d74851e70bd; tag no commit de publicacao, com apenas CI/documentacao alterados."
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 60 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-35/update.json -o /tmp/published.json
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 120 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-35/Financeiro-PRO-android-35.apk -o /tmp/published.apk
           cmp update-dist/update.json /tmp/published.json
