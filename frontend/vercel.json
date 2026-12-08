@@ -96,5 +96,5 @@
     }
   },
   "ignoreCommand": "if [ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git cat-file -e \"$VERCEL_GIT_PREVIOUS_SHA^{commit}\" 2>/dev/null && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- .; then exit 0; fi; exit 1",
-  "buildCommand": "set -e; for file in js/*.js; do node --input-type=module --check < \"$file\"; done; node --check sw.js; node -e 'const fs=require(\"fs\"); const v=JSON.parse(fs.readFileSync(\"version.json\",\"utf8\")).version; if(!/^\\d+\\.\\d+\\.\\d+$/.test(v)||!fs.readFileSync(\"index.html\",\"utf8\").includes(\"<title>Financeiro PRO \"+v+\"</title>\"))throw Error(\"Versao web inconsistente\"); console.log(\"Financeiro PRO Web \"+v+\" validado\");'"
+  "buildCommand": "node scripts/validate-web.mjs"
 }
