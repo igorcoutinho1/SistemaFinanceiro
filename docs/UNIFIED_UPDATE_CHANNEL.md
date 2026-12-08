@@ -29,3 +29,6 @@ Versão web 1.1.3 na branch feature/financeiro-unificado; main 1.0.0 preservada.
 
 ## Fase 5
 Web 1.1.4 / Android 2.0.7-beta (38). Base oficial 37; Vercel corrigido com output public. Nova regressão compartilhada e plano de homologação em docs/HOMOLOGACAO_FINAL.md. Release de teste somente após CI, ainda não estável. Sem alterações de esquema ou regras de negócio. A próxima etapa depende dos testes reais.
+
+## Fase 6 — transição estável
+Aceite da fase 5 confirmado pelo usuário e CI. Web 2.0.0 / Android 2.1.0-beta (39) em transição. O canal legado continua compatível; nova leitura do manifesto estável e validação de nomes sem sufixo a partir de 40, sem alterar verificação criptográfica. Stable 40 somente após homologação 39. Ver docs/TRANSICAO_ESTAVEL.md e docs/OPERACAO_MANUTENCAO.md. Nenhuma migração ou alteração de dados.

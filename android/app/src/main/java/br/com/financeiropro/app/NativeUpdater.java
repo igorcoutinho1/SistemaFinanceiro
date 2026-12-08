@@ -27,6 +27,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class NativeUpdater {
     private static final String REPO="igorcoutinho1/SistemaFinanceiro";
     private static final String CHANNEL="https://raw.githubusercontent.com/"+REPO+"/android-update-channel/android-beta.json";
+    private static final String STABLE_CHANNEL="https://raw.githubusercontent.com/"+REPO+"/android-update-channel/android-stable.json";
     private static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=100";
     private static final String DOWNLOAD="https://github.com/"+REPO+"/releases/download/";
     private static final long MAX_APK=100L*1024*1024;
@@ -78,7 +79,7 @@ final class NativeUpdater {
                 Release r=manualLookup(a);
                 try{if(r!=null)NativeNotifications.update(a,r.code,r.name,false);else NativeNotifications.cancelUpdate(a);}catch(RuntimeException ignored){}
                 post(()->{working=false;if(showing())dialog.dismiss();if(!canShow.getAsBoolean())return;
-                    if(r==null){if(manual)message("Aplicativo atualizado","Nenhuma versão mais recente está disponível no canal beta.");return;}
+                    if(r==null){if(manual)message("Aplicativo atualizado","Nenhuma versão mais recente está disponível no canal oficial.");return;}
                     dialog=new AlertDialog.Builder(a).setTitle("Atualização disponível").setMessage("Versão "+r.name+"\nTamanho: "+String.format(Locale.US,"%.1f MB",r.size/1048576.0)+"\n\nO APK será verificado antes da instalação. Seus dados locais são preservados quando a assinatura é compatível.")
                         .setNegativeButton("Depois",null).setPositiveButton("Baixar", (d,w)->download(r)).show();
                 });
@@ -184,11 +185,17 @@ final class NativeUpdater {
         // Each actual lookup fetches the authoritative public pointer, never a cached negative result.
         Exception primary;
         try{
-            String raw=read(CHANNEL+"?check="+now,16384);
+            // Keep the legacy pointer readable by pre-39 clients. Prefer stable once published.
+            String raw;boolean stable=true;
+            try{raw=read(STABLE_CHANNEL+"?check="+now,16384);}
+            catch(ChannelHttpFailure missing){
+                if(!NativeUpdatePolicy.mayUseLegacyPointer(missing.status,BuildConfig.VERSION_CODE,prefs.getInt("channel_highest_code",0)))throw missing;
+                stable=false;raw=read(CHANNEL+"?check="+now,16384);
+            }
             Release official=parseRelease(context,new JSONObject(raw),-1,-1);
-            // Refuse a regressing channel pointer; do not cache it.
+            if(stable!=NativeUpdatePolicy.isStableCode(official.code))throw new IOException("Invalid channel");
             int last=prefs.getInt("channel_highest_code",0);
-            if(official.code<last)throw new IOException("Invalid manifest");
+            if(official.code<Math.max(last,BuildConfig.VERSION_CODE))throw new IOException("Invalid manifest");
             prefs.edit().putString("channel_cache",raw).putLong("channel_cache_time",now)
                 .putInt("channel_highest_code",official.code).apply();
             return newer(official);
@@ -221,8 +228,10 @@ final class NativeUpdater {
         JSONArray releases=new JSONArray(read(API,8*1024*1024));int best=BuildConfig.VERSION_CODE;JSONObject selected=null;
         for(int i=0;i<releases.length();i++){
             JSONObject r=releases.getJSONObject(i);String tag=r.optString("tag_name");
-            if(r.optBoolean("draft")||!r.optBoolean("prerelease")||!tag.matches("android-beta-[1-9][0-9]{0,8}"))continue;
-            int code=Integer.parseInt(tag.substring("android-beta-".length()));if(code>best){best=code;selected=r;}
+            if(r.optBoolean("draft")||!tag.matches("android-beta-[1-9][0-9]{0,8}"))continue;
+            int code=Integer.parseInt(tag.substring("android-beta-".length()));
+            if(!NativeUpdatePolicy.releaseFlagAllowed(code,r.optBoolean("prerelease")))continue;
+            if(code>best){best=code;selected=r;}
         }
         if(selected==null)return null;
         String prefix=DOWNLOAD+"android-beta-"+best+"/";
@@ -238,7 +247,7 @@ final class NativeUpdater {
     }
     private static Release parseRelease(Context context,JSONObject info,int expectedCode,long expectedSize) throws Exception {
         int best=info.getInt("versionCode");String name=info.getString("versionName"),hash=info.getString("sha256");long size=info.getLong("size");
-        if(best<1||best>999999999||(expectedCode>=0&&best!=expectedCode)||!context.getPackageName().equals(info.getString("packageName"))||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+-beta")||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||(expectedSize>=0&&size!=expectedSize))throw new IOException("Invalid manifest");
+        if(best<1||best>999999999||(expectedCode>=0&&best!=expectedCode)||!context.getPackageName().equals(info.getString("packageName"))||!NativeUpdatePolicy.versionAllowed(best,name)||!hash.matches("[a-f0-9]{64}")||size<1||size>MAX_APK||(expectedSize>=0&&size!=expectedSize))throw new IOException("Invalid manifest");
         return new Release(best,name,hash,size);
     }
     private static boolean allowed(URL u){

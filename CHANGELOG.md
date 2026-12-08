@@ -1,5 +1,29 @@
 # Histórico de versões
 
+## Web 2.0.0 / Android 2.1.0-beta — Fase 6 (candidata de transição)
+
+- Consolidação do produto após aceite dos 11 testes da Fase 5.
+- Canal estável preparado no atualizador Android; preservação do canal legado.
+- Manual do usuário, operação, backup, recuperação e manutenção.
+- Nenhuma alteração nas regras financeiras ou no esquema do banco.
+- Publicação e aceite da transição pendentes; stable Android 2.1.0 (40) será uma entrega separada.
+
+## Web 1.1.4 / Android 2.0.7-beta (38)
+
+- Homologação geral, testes compartilhados de paridade financeira, regressão e build estático. CI concluído e aceite informado pelo usuário.
+
+## Web 1.1.3 / Android 2.0.6-beta (37)
+
+- Central de pagamentos refinada, consulta fresca, notificações e download opcional em Wi-Fi; Vercel com build validado em public.
+
+## Web 1.1.2 / Android 2.0.5-beta (36)
+
+- Central de pagamentos por competência, valores, contagens e filtros.
+
+## Android 2.0.4-beta (35)
+
+- Recuperação da base funcional, correção HTTP 403 e manifesto público.
+
 ## [1.0.0] — 2026-12-02
 
 Primeira consolidação das funcionalidades desenvolvidas nas fases selecionadas do Financeiro PRO.

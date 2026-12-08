@@ -19,6 +19,13 @@ final class NativeUpdatePolicy {
     static boolean automaticDue(long now,long last,boolean failed,boolean foreground){
         return last<=0||now<last||now-last>=(foreground?60_000L:(failed?RETRY:NORMAL));
     }
+    // Code 39 is the last legacy-compatible bridge. Stable builds start at 40.
+    static boolean isStableCode(int code){return code>=40;}
+    static boolean versionAllowed(int code,String name){
+        return code>0&&name!=null&&name.matches(isStableCode(code)?"[0-9]+\\.[0-9]+\\.[0-9]+":"[0-9]+\\.[0-9]+\\.[0-9]+-beta");
+    }
+    static boolean releaseFlagAllowed(int code,boolean prerelease){return code>0&&prerelease!=isStableCode(code);}
+    static boolean mayUseLegacyPointer(int status,int installed,int highest){return status==404&&!isStableCode(installed)&&!isStableCode(highest);}
     static boolean shouldNotify(int installed,int candidate,int previous,boolean ready,boolean previousReady){
         return candidate>installed&&(candidate>previous||(candidate==previous&&ready&&!previousReady));
     }

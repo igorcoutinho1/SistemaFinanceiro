@@ -20,3 +20,6 @@ Base: Android 2.0.6-beta (37), Web 1.1.3; deploy Vercel relatado aprovado pelo u
 | H10 | Tema claro/escuro, celular, desktop, desempenho | Sem sobreposição, travamento ou regressão; observar aparelhos reais |
 ## Saída
 Registrar aprovado/reprovado e evidência de cada teste. Não executar SQL ou operações destrutivas em dados reais. Não declarar isolamento RLS verificado por testes locais; validar políticas implantadas e RPCs separadamente. Confirmar diferenças web-only descritas em ANDROID_PARITY_2.md. Fase 6 somente após aceite, plano de backup/recuperação e documentação. Não trocar applicationId ou certificado; o nome de canal beta precisa permanecer compatível com o atualizador até uma migração explicitamente testada.
+
+## Registro de aceite — Fase 5
+Usuário informou aprovação de todos os 11 itens: Web 1.1.4, Android 2.0.7, notificação automática, login/dados, sincronização familiar, central e totais, offline/reconexão, carteiras/cartões/faturas/caixinhas, PDF/comprovantes, permissões/isolamento, temas. Execução 48031247220: web, Android e publicação aprovadas; release android-beta-38, manifesto 38, SHA-256 45e53b005b2eedfd5d0adb19bfb0be220afb6b6e74ec3bca2b8500f5e8c9eafd. Aceite funcional informado pelo proprietário, não auditoria independente do Supabase. Nenhum novo teste destrutivo em produção.

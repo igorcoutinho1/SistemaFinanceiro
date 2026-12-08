@@ -1,6 +1,8 @@
 # Financeiro PRO
 
-**Versão 1.0.0 — ERP financeiro individual e familiar**
+**Web 2.0.0 — ERP financeiro individual e familiar**
+
+Android 2.1.0-beta (39): candidata de transição para a versão estável 2.1.0 (40), ainda sujeita à publicação e homologação.
 
 Organize receitas, despesas, cartões, metas e compromissos financeiros em um único ambiente compartilhado. O Financeiro PRO é uma aplicação web responsiva em português brasileiro, com acesso por conta individual e permissões por família.
 
@@ -33,16 +35,17 @@ flowchart TD
     G --> I[Brevo API]
 ```
 
-- Frontend: HTML, CSS e JavaScript ES Modules, sem etapa de build.
+- Frontend: HTML, CSS e JavaScript ES Modules; build estático validado para a pasta `public`.
+- Android: Java nativo, cache local cifrado e fila de operações suportadas; atualização assinada pelo GitHub Releases.
 - Backend: Supabase Auth, PostgreSQL, RPCs, Row Level Security, Realtime, Storage, Edge Functions e Cron.
-- Hospedagem: Vercel, Root Directory `frontend`.
+- Hospedagem: Vercel, Root Directory `frontend`, Output Directory `public`, branch de produção `feature/financeiro-unificado`.
 - Relatórios PDF e CSV gerados no navegador. PWA exige conexão para acessar dados financeiros.
 
 ## Desenvolvimento e implantação
 
 1. Clone o repositório e use um projeto Supabase próprio para desenvolvimento.
 2. Configure URL e chave **publishable** em `frontend/js/supabase.js`. Nunca use service_role, chave secreta ou senha de banco no frontend.
-3. O projeto evoluiu a partir de um esquema legado já existente. As migrações 015–031 são incrementais; este repositório ainda não oferece um bootstrap completo para um banco vazio. Não execute tudo indiscriminadamente em um ambiente existente.
+3. O projeto evoluiu a partir de um esquema legado já existente. As migrações 015–040 são incrementais; este repositório ainda não oferece um bootstrap completo para um banco vazio. Não execute tudo indiscriminadamente em um ambiente existente.
 4. Consulte os guias em `docs/` e `supabase/setup/`. Confirme o bucket privado `receipts`, as políticas, Auth e URLs de redirecionamento para `success.html`.
 5. Sirva `frontend/` por HTTP local (por exemplo, `python -m http.server 8000 --directory frontend`) ou configure a Vercel conforme acima.
 6. Configure notificações somente no servidor, usando Secrets, Vault e Cron. Não grave credenciais no Git.
@@ -55,6 +58,10 @@ A checagem de padrões de segredos roda no GitHub Actions. Ela não substitui au
 
 ## Documentação
 
+- [Manual do usuário](docs/MANUAL_USUARIO.md)
+- [Operação, backup e recuperação](docs/OPERACAO_MANUTENCAO.md)
+- [Homologação final](docs/HOMOLOGACAO_FINAL.md)
+- [Transição estável e continuidade](docs/TRANSICAO_ESTAVEL.md)
 - [Arquitetura e operação](docs/ARQUITETURA.md)
 - [Histórico de versões](CHANGELOG.md)
 - [Homologação e implantação](docs/RELEASE_V1.md)
