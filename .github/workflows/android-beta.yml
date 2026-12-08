@@ -23,6 +23,12 @@ jobs:
         run: |
           python3 scripts/test_design_system.py
           node frontend/scripts/validate-web.mjs
+          node frontend/scripts/build-static.mjs
+          test -f frontend/public/index.html
+          cmp frontend/index.html frontend/public/index.html
+          cmp frontend/version.json frontend/public/version.json
+          test ! -e frontend/public/scripts
+          test ! -e frontend/public/vercel.json
           node scripts/test_payments.mjs
           test "$(cat VERSION)" = "1.1.3"
           python3 -c 'import json,pathlib; assert json.loads(pathlib.Path("frontend/version.json").read_text())["version"]==pathlib.Path("VERSION").read_text().strip()'

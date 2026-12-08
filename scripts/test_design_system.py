@@ -55,7 +55,10 @@ assert vercel['git']['deploymentEnabled']['feature/financeiro-unificado'] is Tru
 assert vercel['git']['deploymentEnabled']['**'] is False
 assert 'VERCEL_GIT_PREVIOUS_SHA' in vercel['ignoreCommand']
 assert any(x['source']=='/version.json' and any(h['key']=='Cache-Control' and 'no-store' in h['value'] for h in x['headers']) for x in vercel['headers'])
-assert vercel['buildCommand']=='node scripts/validate-web.mjs'
+assert vercel['buildCommand']=='node scripts/validate-web.mjs && node scripts/build-static.mjs'
+assert vercel['framework'] is None
+assert vercel['outputDirectory']=='public'
+assert (root/'frontend/scripts/build-static.mjs').is_file()
 assert len(vercel['buildCommand'])<=256
 assert len(vercel['ignoreCommand'])<=256
 assert (root/'frontend/scripts/validate-web.mjs').is_file()
