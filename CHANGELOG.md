@@ -1,9 +1,9 @@
 # Histórico de versões
 
-## Web 2.0.1 / Android 2.1.0 (40) — publicação estável autorizada
+## Web 2.0.1 / Android 2.1.0 (40) — estável homologada
 
 - Pagamento individual com valor real informado e comprovante, sem alterar recorrências futuras.
-- Migração 041 incremental, compatível com clientes antigos; CI 48189449187 tentativa 2 aprovado; proprietário informou sucesso e autorizou avanço. Publicação dos bytes assinados originais, aceite da atualização real pendente.
+- Migração 041 incremental, compatível com clientes antigos; CI 48189449187 tentativa 2 aprovado; proprietário informou sucesso e autorizou avanço. Publicação dos bytes assinados originais confirmada no run 48448002013; aceite final 9/9 informado pelo proprietário. Projeto em manutenção.
 
 ## Web 2.0.0 / Android 2.1.0-beta — Fase 6 (candidata de transição)
 
@@ -11,7 +11,7 @@
 - Canal estável preparado no atualizador Android; preservação do canal legado.
 - Manual do usuário, operação, backup, recuperação e manutenção.
 - Nenhuma alteração nas regras financeiras ou no esquema do banco.
-- Publicação e aceite da transição pendentes; stable Android 2.1.0 (40) será uma entrega separada.
+- Ponte 39 publicada e preservada; a release estável 40 foi entregue e homologada posteriormente.
 
 ## Web 1.1.4 / Android 2.0.7-beta (38)
 

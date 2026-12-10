@@ -16,3 +16,9 @@ Solicitação de valor real incorporada à candidata Web 2.0.1 / Android 2.1.0 c
 
 ## Publicação final autorizada
 Web 2.0.1; CI 48189449187 tentativa 2 aprovado para Android 2.1.0 (40), fonte c18cb8080db9500f28309adfc81a51f7185670e3. A publicação usa os artefatos originais 16352362117 e 16352237267, compara bytes e valida manifesto e fonte antes de criar release regular android-beta-40. Manifesto stable separado só avança depois de conferir os bytes públicos. Legado 39 permanece intocado. Não considera publicação nem instalação real confirmadas até verificar resultados. Próximo: confirmar ambos os manifestos, atualizar 39 -> 40 no aparelho, testar pagamento real e notificação, validar backup/restauração. Depois registrar aceite e entrar em manutenção.
+
+## Aceite definitivo — 09/12/2026 (horário de Brasília)
+O proprietário informou aprovação de 9/9 testes: notificação automática Stable; atualização pelo próprio aplicativo; versão 2.1.0 sem sufixo Beta; login e preservação dos dados; sincronização familiar; pagamento com valor real e comprovante; preservação das próximas recorrências; exportação de backup; recuperação em ambiente de teste. Registro de aceite do proprietário, não auditoria independente nem inspeção do ambiente Supabase pelo assistente.
+Evidências técnicas verificadas: CI 48189449187 tentativa 2 aprovado; publicação 48448002013 concluída com sucesso (web e publish_stable; recompilação dispensada). Release regular android-beta-40, não draft nem prerelease, commit 9d42d94a023244f6bf729e31eca0b5993f76c97c. APK de 1824780 bytes, SHA-256 ab7298160554817f1ec568262d1a889142d150f77b100bbe01073a39edc91940, correspondente ao android-stable.json code40. android-beta.json code39 preservado. Web 2.0.1 aceita pelo proprietário. Fase 6 encerrada funcionalmente; projeto em manutenção. Nenhuma nova migração, alteração de credenciais, dados ou pacote.
+
+O prompt de continuidade atualizado, que substitui o anterior, está em ENCERRAMENTO_PROJETO.md.

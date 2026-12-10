@@ -2,7 +2,7 @@
 
 **Web 2.0.1 — ERP financeiro individual e familiar**
 
-Android 2.1.0 (40): APK estável compilado e aprovado no CI, publicação autorizada e aceite final no aparelho pendente. A ponte 2.1.0-beta (39) permanece disponível para clientes antigos.
+Android 2.1.0 (40): release estável publicada, CI aprovado e homologação final 9/9 informada pelo proprietário. Desenvolvimento principal encerrado; regime de manutenção. A ponte 2.1.0-beta (39) permanece disponível para clientes antigos.
 
 Organize receitas, despesas, cartões, metas e compromissos financeiros em um único ambiente compartilhado. O Financeiro PRO é uma aplicação web responsiva em português brasileiro, com acesso por conta individual e permissões por família.
 
@@ -58,6 +58,7 @@ A checagem de padrões de segredos roda no GitHub Actions. Ela não substitui au
 
 ## Documentação
 
+- [Encerramento e continuidade](docs/ENCERRAMENTO_PROJETO.md)
 - [Pagamento com valor real](docs/PAGAMENTO_VALOR_REAL.md)
 - [Manual do usuário](docs/MANUAL_USUARIO.md)
 - [Operação, backup e recuperação](docs/OPERACAO_MANUTENCAO.md)

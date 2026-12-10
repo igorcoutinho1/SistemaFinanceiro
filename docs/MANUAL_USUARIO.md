@@ -16,5 +16,5 @@ Mais > Notificações e atualizações: habilite avisos de versão, permissão A
 ## Segurança
 Nunca compartilhe senha, convite ativo, backup ou comprovante. Use contas individuais, bloqueio de tela e logout em dispositivos não confiáveis. Admin deve revogar membros que não precisam de acesso. Em caso de erro, preserve dados e fila; procure o mantenedor antes de limpar armazenamento.
 
-## Pagamento com valor real (candidata 6.1)
+## Pagamento com valor real (Web 2.0.1 e Android 2.1.0)
 Ao registrar pagamento de despesa pendente, informe o valor do comprovante e anexe o arquivo. Admin/autor podem corrigir o valor. A baixa altera somente a ocorrência atual; a previsão da recorrência continua. Para contas variáveis, não use baixa automática. Recurso exige migração 041 e conexão; faturas seguem fluxo separado.

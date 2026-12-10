@@ -21,3 +21,6 @@ Não foi realizada restauração efetiva, auditoria externa ou inspeção admini
 
 ## Canal estável
 Clientes até code38 precisam atualizar para a ponte code39 antes de obter stable 40. android-beta.json deve continuar em 39. Releases estáveis subsequentes usam tag histórica android-beta-N, release regular e android-stable.json. Antes de nova compilação Android atualizar baseline para o stable anterior e conferir a assinatura; não reutilizar o gate específico de publicação 40. Para falha na publicação após criar release, verificar bytes públicos e manifesto antes de retomar, sem sobrescrever a release.
+
+## Aceite de recuperação
+Em 09/12/2026 o proprietário informou aprovação da exportação do backup e recuperação em ambiente de teste. Não foram inspecionados arquivos de backup ou logs de restauração pelo assistente; manter rotina regular, verificar abrangência e testar novamente quando necessário. A versão estável 40 foi publicada; não é necessário novo SQL para o encerramento.

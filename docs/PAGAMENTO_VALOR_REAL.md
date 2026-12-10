@@ -10,3 +10,6 @@ Migração não executada pelo assistente; testes estáticos/unitários não com
 
 ## Registro de avanço
 O proprietário informou sucesso na melhoria e autorizou prosseguir. CI 48189449187 tentativa 2: Web, Java, Gradle, lint, assinatura e upgrade 39 -> 40 no emulador aprovados. Publicação autorizada dos artefatos 16352362117 e 16352237267, sem recompilar. Confirmação individual da migração implantada, atualização real e baixa no Android permanece necessária para aceite final.
+
+## Aceite definitivo
+Proprietário aprovou pagamento com valor real e comprovante e preservação das próximas recorrências na homologação Stable. Publicação 48448002013 confirmada. Não houve execução direta da migração 041 pelo assistente. A baixa continua online e o fluxo de faturas permanece separado.
