@@ -1,8 +1,8 @@
 # Financeiro PRO
 
-**Web 2.0.0 — ERP financeiro individual e familiar**
+**Web 2.0.1 — ERP financeiro individual e familiar**
 
-Android 2.1.0-beta (39): candidata de transição para a versão estável 2.1.0 (40), ainda sujeita à publicação e homologação.
+Android 2.1.0 (40): APK estável compilado e aprovado no CI, publicação autorizada e aceite final no aparelho pendente. A ponte 2.1.0-beta (39) permanece disponível para clientes antigos.
 
 Organize receitas, despesas, cartões, metas e compromissos financeiros em um único ambiente compartilhado. O Financeiro PRO é uma aplicação web responsiva em português brasileiro, com acesso por conta individual e permissões por família.
 
@@ -45,7 +45,7 @@ flowchart TD
 
 1. Clone o repositório e use um projeto Supabase próprio para desenvolvimento.
 2. Configure URL e chave **publishable** em `frontend/js/supabase.js`. Nunca use service_role, chave secreta ou senha de banco no frontend.
-3. O projeto evoluiu a partir de um esquema legado já existente. As migrações 015–040 são incrementais; este repositório ainda não oferece um bootstrap completo para um banco vazio. Não execute tudo indiscriminadamente em um ambiente existente.
+3. O projeto evoluiu a partir de um esquema legado já existente. As migrações 015–041 são incrementais; este repositório ainda não oferece um bootstrap completo para um banco vazio. Não execute tudo indiscriminadamente em um ambiente existente.
 4. Consulte os guias em `docs/` e `supabase/setup/`. Confirme o bucket privado `receipts`, as políticas, Auth e URLs de redirecionamento para `success.html`.
 5. Sirva `frontend/` por HTTP local (por exemplo, `python -m http.server 8000 --directory frontend`) ou configure a Vercel conforme acima.
 6. Configure notificações somente no servidor, usando Secrets, Vault e Cron. Não grave credenciais no Git.
@@ -58,6 +58,7 @@ A checagem de padrões de segredos roda no GitHub Actions. Ela não substitui au
 
 ## Documentação
 
+- [Pagamento com valor real](docs/PAGAMENTO_VALOR_REAL.md)
 - [Manual do usuário](docs/MANUAL_USUARIO.md)
 - [Operação, backup e recuperação](docs/OPERACAO_MANUTENCAO.md)
 - [Homologação final](docs/HOMOLOGACAO_FINAL.md)

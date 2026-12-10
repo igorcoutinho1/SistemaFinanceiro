@@ -60,7 +60,7 @@ jobs:
           retention-days: 14
   build:
     needs: web
-    if: needs.web.outputs.android_required == 'true'
+    if: needs.web.outputs.android_required == 'true' && !(github.event_name == 'push' && github.event.head_commit.message == 'Publicar Financeiro PRO Android 2.1.0 stable aprovado')
     name: Android - testes e APK
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
@@ -288,4 +288,105 @@ jobs:
           path: update-dist/
           if-no-files-found: error
           retention-days: 7
-  # Stable 40: publication intentionally disabled until migration 041, bridge and candidate homologation.
+  publish_stable:
+    name: Publicar APK stable 40 ja validado
+    needs: web
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/financeiro-unificado' && github.event.head_commit.message == 'Publicar Financeiro PRO Android 2.1.0 stable aprovado'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SOURCE_RUN: '48189449187'
+      SOURCE_SHA: c18cb8080db9500f28309adfc81a51f7185670e3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Confirmar origem e integridade do codigo aprovado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+          git diff --exit-code "$SOURCE_SHA" "$GITHUB_SHA" -- . ':(exclude).github/workflows/android-beta.yml' ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)CHANGELOG.md'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > /tmp/approved-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100" > /tmp/approved-artifacts.json
+          python3 - <<'PY'
+          import json,os
+          run=json.load(open('/tmp/approved-run.json'))
+          assert run['head_sha']==os.environ['SOURCE_SHA'] and run['head_branch']=='feature/financeiro-unificado'
+          assert run['status']=='completed' and run['conclusion']=='success'
+          assert run['run_attempt']==2
+          artifacts=json.load(open('/tmp/approved-artifacts.json'))['artifacts']
+          for name,expected in [('Android-Signed-Update',16352362117),('Financeiro-PRO-Android-Nativo-Beta',16352237267)]:
+              matching=[a for a in artifacts if a['name']==name]
+              assert len(matching)==1 and matching[0]['id']==expected and not matching[0]['expired']
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-Signed-Update
+          path: update-dist
+          github-token: ${{ github.token }}
+          run-id: 48189449187
+      - uses: actions/download-artifact@v4
+        with:
+          name: Financeiro-PRO-Android-Nativo-Beta
+          path: validated
+          github-token: ${{ github.token }}
+          run-id: 48189449187
+      - name: Conferir APK e manifesto
+        run: |
+          set -eu
+          cmp validated/Financeiro-PRO-2.1.0.apk update-dist/Financeiro-PRO-android-40.apk
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('update-dist/Financeiro-PRO-android-40.apk')
+          m=json.loads(pathlib.Path('update-dist/update.json').read_text())
+          assert m['versionCode']==40 and m['versionName']=='2.1.0'
+          assert m['packageName']=='br.com.financeiropro.app.nativebeta'
+          assert m['size']==p.stat().st_size and m['sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
+          print('APK aprovado SHA-256:',m['sha256'])
+          PY
+      - uses: actions/checkout@v5
+        with:
+          ref: android-update-channel
+          path: channel
+      - name: Preservar ponte beta
+        run: |
+          set -eu
+          test ! -e channel/android-stable.json
+          python3 - <<'PY'
+          import json,pathlib
+          legacy=json.loads(pathlib.Path('channel/android-beta.json').read_text())
+          assert legacy['versionCode']==39 and legacy['versionName']=='2.1.0-beta'
+          assert legacy['packageName']=='br.com.financeiropro.app.nativebeta'
+          assert legacy['sha256']=='45e65f7bc9a5d80d8a452fb7215a4007681388ef3c1f639cf640b3a50ba4cdbd'
+          PY
+      - name: Publicar release regular sem sobrescrever
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if gh release view android-beta-40 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release existente; verificar bytes e canal antes de prosseguir."
+            exit 1
+          fi
+          gh release create android-beta-40 update-dist/Financeiro-PRO-android-40.apk update-dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Financeiro PRO Android 2.1.0 Stable" --notes "Primeira release estavel. APK assinado e validado no run 48189449187, tentativa 2. Atualizacao em aparelho real e aceite final pendentes. Pagamento com valor real requer migracao 041. Para instalacoes anteriores a 39, atualizar primeiro para 2.1.0-beta pelo canal legado."
+          gh release view android-beta-40 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq 'if .isDraft or .isPrerelease then error("Release nao regular") else "Release regular" end'
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 60 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-40/update.json -o /tmp/published.json
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --proto-redir '=https' --max-time 120 https://github.com/igorcoutinho1/SistemaFinanceiro/releases/download/android-beta-40/Financeiro-PRO-android-40.apk -o /tmp/published.apk
+          cmp update-dist/update.json /tmp/published.json
+          cmp update-dist/Financeiro-PRO-android-40.apk /tmp/published.apk
+      - name: Publicar manifesto estavel sem alterar legado
+        run: |
+          set -eu
+          cp update-dist/update.json channel/android-stable.json
+          cd channel
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add android-stable.json
+          test "$(git diff --cached --name-only)" = android-stable.json
+          git commit -m 'Publicar indice stable Android 2.1.0 code40'
+          git push origin HEAD:android-update-channel
+          echo '### Stable 2.1.0 (40) publicado; legado 39 preservado' >> "$GITHUB_STEP_SUMMARY"

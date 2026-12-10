@@ -32,3 +32,6 @@ Web 1.1.4 / Android 2.0.7-beta (38). Base oficial 37; Vercel corrigido com outpu
 
 ## Fase 6 — transição estável
 Aceite da fase 5 confirmado pelo usuário e CI. Web 2.0.0 / Android 2.1.0-beta (39) em transição. O canal legado continua compatível; nova leitura do manifesto estável e validação de nomes sem sufixo a partir de 40, sem alterar verificação criptográfica. Stable 40 somente após homologação 39. Ver docs/TRANSICAO_ESTAVEL.md e docs/OPERACAO_MANUTENCAO.md. Nenhuma migração ou alteração de dados.
+
+## Fase 6.2 — publicação estável
+CI 48189449187 tentativa 2 concluído com sucesso, após falha transitória Maven HTTP 429 na primeira execução. Usuário autorizou avanço. Job restrito a commit explícito publica os bytes assinados do run aprovado (sem novo build) e cria android-stable.json para code40 somente após verificação pública; android-beta.json permanece 39. Web 2.0.1 e SQL 041. A publicação e o aceite no dispositivo são verificações separadas. Nenhum novo SQL nem workflow.

@@ -13,3 +13,6 @@ Continue Financeiro PRO (igorcoutinho1/SistemaFinanceiro), branch feature/financ
 
 ## Fase 6.1
 Solicitação de valor real incorporada à candidata Web 2.0.1 / Android 2.1.0 code40 sem sufixo. Migração 041 obrigatória para ajuste de valor. Publicação stable suspensa até homologação da ponte 39, migração e candidata 40. Ver PAGAMENTO_VALOR_REAL.md. Não sobrescrever APK 39.
+
+## Publicação final autorizada
+Web 2.0.1; CI 48189449187 tentativa 2 aprovado para Android 2.1.0 (40), fonte c18cb8080db9500f28309adfc81a51f7185670e3. A publicação usa os artefatos originais 16352362117 e 16352237267, compara bytes e valida manifesto e fonte antes de criar release regular android-beta-40. Manifesto stable separado só avança depois de conferir os bytes públicos. Legado 39 permanece intocado. Não considera publicação nem instalação real confirmadas até verificar resultados. Próximo: confirmar ambos os manifestos, atualizar 39 -> 40 no aparelho, testar pagamento real e notificação, validar backup/restauração. Depois registrar aceite e entrar em manutenção.

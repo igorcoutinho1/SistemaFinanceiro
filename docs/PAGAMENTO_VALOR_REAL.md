@@ -7,3 +7,6 @@ Web 2.0.1 / Android 2.1.0 candidato stable (40), base oficial 39. Campo manual p
 4. Confirmar bridge 39 instalado pelo atualizador; homologar candidata 40 em emulador ou dispositivo secundário antes de publicar. Workflow atual só compila, não publica stable. Depois de aceite, publicar bytes exatos assinados em tag android-beta-40 como release regular e manifesto android-stable.json; legado permanece 39. Nenhuma alteração de pacote ou certificado.
 ## Limites
 Migração não executada pelo assistente; testes estáticos/unitários não comprovam RLS real nem transação no servidor. Baixa exige conexão, não usa fila offline; faturas não são alteradas. Dados financeiros reais não acessados.
+
+## Registro de avanço
+O proprietário informou sucesso na melhoria e autorizou prosseguir. CI 48189449187 tentativa 2: Web, Java, Gradle, lint, assinatura e upgrade 39 -> 40 no emulador aprovados. Publicação autorizada dos artefatos 16352362117 e 16352237267, sem recompilar. Confirmação individual da migração implantada, atualização real e baixa no Android permanece necessária para aceite final.

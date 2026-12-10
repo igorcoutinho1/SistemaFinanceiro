@@ -1,9 +1,9 @@
 # Histórico de versões
 
-## Web 2.0.1 / Android 2.1.0 (40) — candidata
+## Web 2.0.1 / Android 2.1.0 (40) — publicação estável autorizada
 
 - Pagamento individual com valor real informado e comprovante, sem alterar recorrências futuras.
-- Migração 041 incremental, compatível com clientes antigos; publicação estável depende do aceite.
+- Migração 041 incremental, compatível com clientes antigos; CI 48189449187 tentativa 2 aprovado; proprietário informou sucesso e autorizou avanço. Publicação dos bytes assinados originais, aceite da atualização real pendente.
 
 ## Web 2.0.0 / Android 2.1.0-beta — Fase 6 (candidata de transição)
 
